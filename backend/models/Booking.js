@@ -13,6 +13,14 @@ const bookingSchema = new mongoose.Schema(
       required: [true, 'Driver ID is required'],
       index: true,
     },
+    driverName: {
+      type: String,
+      trim: true,
+    },
+    driverPhone: {
+      type: String,
+      trim: true,
+    },
     pickupAddress: {
       type: String,
       trim: true,
@@ -21,6 +29,13 @@ const bookingSchema = new mongoose.Schema(
     pickupLocation: {
       type: String,
       trim: true,
+    },
+    mapsUrl: {
+      type: String,
+      trim: true,
+    },
+    coords: {
+      type: mongoose.Schema.Types.Mixed,
     },
     customerName: {
       type: String,
@@ -37,11 +52,23 @@ const bookingSchema = new mongoose.Schema(
       type: Number,
       min: 0,
     },
+    date: {
+      type: String,
+    },
+    time: {
+      type: String,
+    },
     bookingDate: {
       type: String,
     },
     bookingTime: {
       type: String,
+    },
+    dutyCategory: {
+      type: String,
+    },
+    hours: {
+      type: mongoose.Schema.Types.Mixed,
     },
     driverType: {
       type: String,
@@ -51,6 +78,10 @@ const bookingSchema = new mongoose.Schema(
     },
     transmission: {
       type: String,
+    },
+    passengerNotes: {
+      type: String,
+      trim: true,
     },
     status: {
       type: String,

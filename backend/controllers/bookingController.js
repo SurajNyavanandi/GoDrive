@@ -1,6 +1,6 @@
 const bookingService = require('../services/bookingService');
 const { normalizeMobile } = require('../utils/formatters');
-const { successResponse, errorResponse, paginatedResponse } = require('../utils/apiResponse');
+const { errorResponse, paginatedResponse } = require('../utils/apiResponse');
 const { asyncHandler } = require('../utils/errorHandler');
 const { HTTP_STATUS, PAGINATION } = require('../config/constants');
 

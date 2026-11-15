@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   Search,
   MapPin,
@@ -27,32 +27,69 @@ const HYDERABAD_ALL_LOCALITIES = HYDERABAD_LOCALITIES;
 
 export default function CustomerView({
   drivers = [],
+  driversLoading = false,
+  driversError = '',
+  onRetryDrivers,
   initialService = 'all',
   onOpenBooking,
   onSwitchToDriver,
   pricingSettings,
 }) {
-  const cityBaseFare = pricingSettings?.cityBaseFare || 700;
-  const cityBaseHours = pricingSettings?.cityBaseHours || 4;
-  const cityExtraRate = pricingSettings?.cityExtraHourlyRate || 100;
-  const nightRate = pricingSettings?.nightSurchargePerHour || 150;
-  const outstationRate = pricingSettings?.outstationFlatRate || 2000;
-  const interstateRate = pricingSettings?.outstationInterstateRate || 2500;
-  // Live Reviews State & Modal
+  const cityBaseFare = pricingSettings?.cityBaseFare ?? 700;
+  const cityBaseHours = pricingSettings?.cityBaseHours ?? 4;
+  const cityExtraRate = pricingSettings?.cityExtraHourlyRate ?? 100;
+  const nightRate = pricingSettings?.nightSurchargePerHour ?? 150;
+  const outstationRate = pricingSettings?.outstationFlatRate ?? 2000;
+  const interstateRate = pricingSettings?.outstationInterstateRate ?? 2500;
+  const monthly4hMin = pricingSettings?.monthly4hMinSalary ?? 20000;
+  const monthly4hMax = pricingSettings?.monthly4hMaxSalary ?? 25000;
+  const monthly8hMin = pricingSettings?.monthly8hMinSalary ?? 25000;
+  const monthly8hMax = pricingSettings?.monthly8hMaxSalary ?? 30000;
+  const monthly12hMin = pricingSettings?.monthly12hMinSalary ?? 30000;
+  const monthly12hMax = pricingSettings?.monthly12hMaxSalary ?? 40000;
+
+  // Live Reviews State & Modal (strictly fetched from backend /api/drivers/reviews)
   const [reviewsList, setReviewsList] = useState([]);
+  const [reviewsLoading, setReviewsLoading] = useState(true);
+  const [reviewsError, setReviewsError] = useState('');
   const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
   const [reviewModalDriver, setReviewModalDriver] = useState(null);
 
+  const loadReviews = useCallback(async () => {
+    setReviewsLoading(true);
+    setReviewsError('');
+    try {
+      const data = await fetchReviewsApi();
+      setReviewsList(Array.isArray(data) ? data : []);
+    } catch (err) {
+      setReviewsError(err?.message || 'Unable to load verified reviews from server.');
+    } finally {
+      setReviewsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     let mounted = true;
-    async function loadReviews() {
-      const data = await fetchReviewsApi();
-      if (mounted && Array.isArray(data) && data.length > 0) {
-        setReviewsList(data);
-      }
-    }
-    loadReviews();
-    return () => { mounted = false; };
+    fetchReviewsApi()
+      .then((data) => {
+        if (mounted) {
+          setReviewsList(Array.isArray(data) ? data : []);
+          setReviewsError('');
+        }
+      })
+      .catch((err) => {
+        if (mounted) {
+          setReviewsError(err?.message || 'Unable to load verified reviews from server.');
+        }
+      })
+      .finally(() => {
+        if (mounted) {
+          setReviewsLoading(false);
+        }
+      });
+    return () => {
+      mounted = false;
+    };
   }, []);
   // Sync selectedDriverType based on initialService
   const initialDriverType = useMemo(() => {
@@ -146,84 +183,6 @@ export default function CustomerView({
     year: 'numeric',
   });
 
-  const reviews = [
-    {
-      id: 'rev-1',
-      title: 'Arrived in 20 minutes at Cyber Towers for my Fortuner',
-      quote:
-        'Booked an hourly driver for an urgent client meeting and evening dinner across Hitec City and Jubilee Hills. The driver was punctual, drove my automatic Fortuner smoothly through heavy traffic, and the fixed ₹700 rate for 4 hours was completely honest with zero commission.',
-      author: 'Vikram Reddy',
-      initials: 'VR',
-      carAndArea: 'Hitec City · Toyota Fortuner Owner',
-      date: 'Today',
-      tripType: '4-Hr City Duty',
-      rating: 5,
-    },
-    {
-      id: 'rev-2',
-      title: 'Very polite driver and knows every route in Jubilee Hills',
-      quote:
-        'We needed a reliable driver to take my elderly parents to Apollo Hospital and then for family shopping. Driver Suresh was extremely courteous, helped my mother with wheelchair assistance, and waited patiently. Truly trustworthy.',
-      author: 'Dr. Ananya Rao',
-      initials: 'AR',
-      carAndArea: 'Jubilee Hills · Honda City Owner',
-      date: 'Yesterday',
-      tripType: 'Hourly Errands',
-      rating: 5,
-    },
-    {
-      id: 'rev-3',
-      title: 'Highway trip to Srisailam was so relaxed',
-      quote:
-        'Took my family on a weekend trip to Srisailam. Handed over the keys for our Kia Seltos. The driver kept steady speed on the ghat roads, took good care of the vehicle, and the fixed ₹2,000 outstation rate was very reasonable.',
-      author: 'Suresh Goud',
-      initials: 'SG',
-      carAndArea: 'Kukatpally · Kia Seltos Owner',
-      date: '3 days ago',
-      tripType: 'Outstation Duty',
-      rating: 5,
-    },
-    {
-      id: 'rev-4',
-      title: 'Hired our permanent monthly driver with complete peace of mind',
-      quote:
-        'Needed a full-time driver for daily office commute to Financial District and school pickups. We selected a verified monthly driver on the ₹28,000/month tier (10 hrs/day). Verified Aadhaar and police records gave my family complete safety.',
-      author: 'P. Srinivas Rao',
-      initials: 'SR',
-      carAndArea: 'Gachibowli · Hyundai Creta Owner',
-      date: '5 days ago',
-      tripType: 'Monthly Driver',
-      rating: 5,
-    },
-    {
-      id: 'rev-5',
-      title: 'Late-night airport pickup from RGIA Shamshabad',
-      quote:
-        'My flight landed past 11:00 PM. Booked a driver in advance with the late-night surcharge. He was already waiting at the arrival terminal with my car keys. Drove safely all the way to Begumpet in heavy rain.',
-      author: 'Radhika Varma',
-      initials: 'RV',
-      carAndArea: 'Begumpet · Maruti Brezza Owner',
-      date: '1 week ago',
-      tripType: 'Airport Night Ride',
-      rating: 5,
-    },
-    {
-      id: 'rev-6',
-      title: 'Zero commission means fair pay for driver and great service',
-      quote:
-        'Direct WhatsApp connection with the driver without middleman fees is fantastic. Paid directly through PhonePe UPI right after the trip ended. No haggling or surge pricing.',
-      author: 'Mohammed Farooq',
-      initials: 'MF',
-      carAndArea: 'Banjara Hills · Mahindra XUV700 Owner',
-      date: 'Verified Trip',
-      tripType: 'City Round Trip',
-      rating: 5,
-    },
-  ];
-
-
-  const activeReviews = reviewsList.length > 0 ? reviewsList : reviews;
-
   return (
     <div className="w-full text-neutral-900 bg-[#FAF9F6]">
       {/* =========================================================================
@@ -310,13 +269,13 @@ export default function CustomerView({
               </p>
             </div>
 
-            {/* Box 2: 100+ Trips Completed */}
+            {/* Box 2: Verified Active Drivers */}
             <div className="flex flex-col items-center justify-center gap-y-2 rounded-2xl bg-neutral-950 border border-neutral-900 px-5 py-7 text-center shadow-xs hover:bg-neutral-900 transition-all">
               <p className="text-3xl sm:text-4xl font-bold tracking-tight text-white font-sans">
-                100+
+                {driversLoading ? '—' : drivers.length}
               </p>
               <p className="text-xs sm:text-sm text-neutral-300 font-medium">
-                Trips Completed
+                Verified Active Drivers
               </p>
             </div>
 
@@ -451,7 +410,48 @@ export default function CustomerView({
           </div>
 
           {/* Driver Roster Grid */}
-          {filteredDrivers.length === 0 ? (
+          {driversLoading && drivers.length === 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {[0, 1, 2].map((idx) => (
+                <div
+                  key={idx}
+                  className="bg-[#FAF9F6] rounded-3xl p-6 border border-neutral-200/90 space-y-5 animate-pulse"
+                >
+                  <div className="flex items-start gap-4">
+                    <div className="w-16 h-16 rounded-2xl bg-neutral-200 shrink-0" />
+                    <div className="flex-1 space-y-2 pt-1">
+                      <div className="h-4 w-36 bg-neutral-200 rounded" />
+                      <div className="h-3 w-24 bg-neutral-200 rounded" />
+                      <div className="h-3 w-32 bg-neutral-200 rounded" />
+                    </div>
+                  </div>
+                  <div className="h-3 w-full bg-neutral-200 rounded" />
+                  <div className="h-9 w-full bg-neutral-200 rounded-full" />
+                </div>
+              ))}
+            </div>
+          ) : driversError && drivers.length === 0 ? (
+            <div className="bg-red-50/70 rounded-3xl p-10 text-center border border-red-200 space-y-4">
+              <div className="w-12 h-12 rounded-2xl bg-white border border-red-200 text-red-600 flex items-center justify-center mx-auto shadow-2xs">
+                <AlertTriangle className="w-6 h-6" />
+              </div>
+              <h3 className="text-xl font-bold tracking-tight text-neutral-950 font-sans">
+                Could Not Load Drivers
+              </h3>
+              <p className="text-sm text-neutral-600 max-w-md mx-auto leading-relaxed">
+                {driversError}
+              </p>
+              {onRetryDrivers && (
+                <button
+                  type="button"
+                  onClick={onRetryDrivers}
+                  className="px-6 py-3 bg-neutral-950 text-white rounded-full text-xs sm:text-sm font-semibold tracking-tight hover:bg-neutral-800 transition-all shadow-md cursor-pointer"
+                >
+                  Retry Loading Drivers
+                </button>
+              )}
+            </div>
+          ) : filteredDrivers.length === 0 ? (
             <div className="bg-[#FAF9F6] rounded-3xl p-12 text-center border border-neutral-200 space-y-4">
               <div className="w-12 h-12 rounded-2xl bg-white border border-neutral-200 text-neutral-500 flex items-center justify-center mx-auto text-xl shadow-2xs">
                 🚗
@@ -492,11 +492,17 @@ export default function CustomerView({
                     <div className="space-y-4">
                       <div className="flex items-start gap-4">
                         <div className="relative shrink-0">
-                          <img
-                            src={driver.photo}
-                            alt={driver.name}
-                            className="w-16 h-16 rounded-2xl object-cover bg-white border border-neutral-200/90 shadow-2xs"
-                          />
+                          {driver.photo ? (
+                            <img
+                              src={driver.photo}
+                              alt={driver.name}
+                              className="w-16 h-16 rounded-2xl object-cover bg-white border border-neutral-200/90 shadow-2xs"
+                            />
+                          ) : (
+                            <div className="w-16 h-16 rounded-2xl bg-neutral-900 text-white font-bold text-lg flex items-center justify-center border border-neutral-200/90 shadow-2xs">
+                              {(driver.name || 'DR').slice(0, 2).toUpperCase()}
+                            </div>
+                          )}
                           <span
                             className={`absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full border-2 border-white ${
                               driver.status === 'Available' ? 'bg-emerald-500' : 'bg-neutral-400'
@@ -518,8 +524,8 @@ export default function CustomerView({
                           {/* Rating & Trips */}
                           <div className="flex items-center gap-1 mt-1 text-xs font-semibold text-amber-500">
                             <span>⭐⭐⭐⭐⭐</span>
-                            <span className="text-neutral-900 ml-1 font-bold">{driver.rating || 5.0}</span>
-                            <span className="text-neutral-500 font-normal">({driver.trips || 24} trips)</span>
+                            <span className="text-neutral-900 ml-1 font-bold">{driver.rating ?? 5.0}</span>
+                            <span className="text-neutral-500 font-normal">({driver.trips ?? 0} trips)</span>
                           </div>
 
                           <p className="text-xs sm:text-sm text-neutral-600 mt-1 flex items-center gap-1 truncate font-normal">
@@ -555,7 +561,7 @@ export default function CustomerView({
                           {isCombined
                             ? 'Hourly & Monthly Duties'
                             : isPermanent
-                            ? '₹20k – ₹40k / mo (Negotiable)'
+                            ? `₹${Math.round(monthly4hMin / 1000)}k – ₹${Math.round(monthly12hMax / 1000)}k / mo (Negotiable)`
                             : `₹${cityBaseFare} / ${cityBaseHours}h (Standard Rate)`}
                         </div>
                       </div>
@@ -728,8 +734,12 @@ export default function CustomerView({
                   </p>
                 </div>
                 <div className="pt-3 border-t border-neutral-200 space-y-0.5">
-                  <span className="text-sm font-bold tracking-tight text-emerald-700 block font-sans">4h: ₹20k–₹25k · 8h: ₹25k–₹30k</span>
-                  <span className="text-xs text-neutral-600 font-medium block">12h: ₹30k–₹40k (Negotiable)</span>
+                  <span className="text-sm font-bold tracking-tight text-emerald-700 block font-sans">
+                    4h: ₹{Math.round(monthly4hMin / 1000)}k–₹{Math.round(monthly4hMax / 1000)}k · 8h: ₹{Math.round(monthly8hMin / 1000)}k–₹{Math.round(monthly8hMax / 1000)}k
+                  </span>
+                  <span className="text-xs text-neutral-600 font-medium block">
+                    12h: ₹{Math.round(monthly12hMin / 1000)}k–₹{Math.round(monthly12hMax / 1000)}k (Negotiable)
+                  </span>
                   <span className="text-[11px] text-neutral-400 font-normal block">6 days/wk (1 weekly off)</span>
                 </div>
               </div>
@@ -763,9 +773,22 @@ export default function CustomerView({
 
               <div className="bg-[#FAF9F6] rounded-3xl p-5 border border-neutral-200/80 space-y-2">
                 <Star className="w-6 h-6 text-amber-500 fill-amber-500" />
-                <h4 className="text-base font-bold tracking-tight text-neutral-950 font-sans">4.9/5 Rating</h4>
-                <p className="text-sm text-neutral-600 leading-relaxed font-normal">Rated by verified car owners across Hyderabad.</p>
-                <div className="pt-2 text-base font-bold tracking-tight text-neutral-950 font-sans">100+ Trips</div>
+                <h4 className="text-base font-bold tracking-tight text-neutral-950 font-sans">
+                  {reviewsList.length > 0
+                    ? `${(
+                        reviewsList.reduce((sum, r) => sum + (Number(r.rating) || 5), 0) /
+                        reviewsList.length
+                      ).toFixed(1)}/5 Rating`
+                    : 'OTP Verified Reviews'}
+                </h4>
+                <p className="text-sm text-neutral-600 leading-relaxed font-normal">
+                  Rated by verified car owners across Hyderabad.
+                </p>
+                <div className="pt-2 text-base font-bold tracking-tight text-neutral-950 font-sans">
+                  {reviewsList.length > 0
+                    ? `${reviewsList.length} Verified ${reviewsList.length === 1 ? 'Review' : 'Reviews'}`
+                    : 'Genuine Feedback'}
+                </div>
               </div>
             </div>
 
@@ -802,7 +825,7 @@ export default function CustomerView({
           SECTION: USES & ADVANTAGES OF MANA DRIVERS
          ========================================================================= */}
       <WhyManaDriversSection
-        onBookNow={() => onOpenBooking(drivers[0])}
+        onBookNow={() => onOpenBooking(drivers[0] || null)}
         onBecomeDriver={onSwitchToDriver}
       />
 
@@ -810,7 +833,7 @@ export default function CustomerView({
           SECTION: HOW TO USE MANA DRIVERS (ZIG-ZAG STEP-BY-STEP FOR USERS & DRIVERS)
          ========================================================================= */}
       <HowToUseSection
-        onBookNow={() => onOpenBooking(drivers[0])}
+        onBookNow={() => onOpenBooking(drivers[0] || null)}
         onJoinDriver={onSwitchToDriver}
       />
 
@@ -884,7 +907,9 @@ export default function CustomerView({
             <div className="max-w-2xl space-y-3">
               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-50 text-emerald-800 text-xs font-semibold border border-emerald-200">
                 <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse" />
-                <span>100+ Successful Trips · {realtimeDateStr}</span>
+                <span>
+                  {reviewsList.length} Verified {reviewsList.length === 1 ? 'Review' : 'Reviews'} · {realtimeDateStr}
+                </span>
               </div>
 
               <p className="text-xs font-semibold tracking-wider uppercase text-neutral-500">
@@ -911,91 +936,167 @@ export default function CustomerView({
           </div>
         </div>
 
-        {/* Reviews Infinite Carousel */}
-        <div className="w-full overflow-hidden mask-gradient-x py-2">
-          <div className="animate-marquee-reviews gap-6">
-            {/* First Set of Review Cards */}
-            {activeReviews.map((rev, idx) => (
-              <div
-                key={`rev-a-${rev.id || idx}`}
-                className="w-[320px] sm:w-95 shrink-0 p-6 sm:p-7 bg-white rounded-3xl border border-neutral-200/90 shadow-2xs hover:shadow-lg hover:border-neutral-400 transition-all flex flex-col justify-between space-y-4"
-              >
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-0.5 text-amber-500 text-xs">
-                      <span>{'★'.repeat(rev.rating || 5)}</span>
-                    </div>
-                    <span className="text-xs font-medium text-neutral-400">
-                      {rev.date}
-                    </span>
-                  </div>
-                  <h3 className="font-sans font-bold text-base sm:text-lg text-neutral-950 tracking-tight leading-snug">
-                    “{rev.title}”
-                  </h3>
-                  <p className="text-sm text-neutral-600 leading-relaxed font-normal">
-                    “{rev.quote}”
-                  </p>
-                </div>
-
-                <div className="pt-4 border-t border-neutral-100 flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-xl bg-neutral-950 text-white font-bold text-xs flex items-center justify-center font-sans shrink-0 shadow-2xs">
-                      {rev.initials || 'CU'}
-                    </div>
-                    <div>
-                      <h4 className="font-bold tracking-tight text-neutral-950 text-xs sm:text-sm font-sans">{rev.author}</h4>
-                      <p className="text-xs text-neutral-500 font-normal">{rev.carAndArea}</p>
-                    </div>
-                  </div>
-                  <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-medium">
-                    {rev.tripType}
-                  </span>
-                </div>
-              </div>
-            ))}
-
-            {/* Duplicated Set of Review Cards for Seamless Infinite Loop */}
-            {activeReviews.map((rev, idx) => (
-              <div
-                key={`rev-b-${rev.id || idx}`}
-                aria-hidden="true"
-                className="w-[320px] sm:w-95 shrink-0 p-6 sm:p-7 bg-white rounded-3xl border border-neutral-200/90 shadow-2xs hover:shadow-lg hover:border-neutral-400 transition-all flex flex-col justify-between space-y-4"
-              >
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-0.5 text-amber-500 text-xs">
-                      <span>{'★'.repeat(rev.rating || 5)}</span>
-                    </div>
-                    <span className="text-xs font-medium text-neutral-400">
-                      {rev.date}
-                    </span>
-                  </div>
-                  <h3 className="font-sans font-bold text-base sm:text-lg text-neutral-950 tracking-tight leading-snug">
-                    “{rev.title}”
-                  </h3>
-                  <p className="text-sm text-neutral-600 leading-relaxed font-normal">
-                    “{rev.quote}”
-                  </p>
-                </div>
-
-                <div className="pt-4 border-t border-neutral-100 flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-xl bg-neutral-950 text-white font-bold text-xs flex items-center justify-center font-sans shrink-0 shadow-2xs">
-                      {rev.initials || 'CU'}
-                    </div>
-                    <div>
-                      <h4 className="font-bold tracking-tight text-neutral-950 text-xs sm:text-sm font-sans">{rev.author}</h4>
-                      <p className="text-xs text-neutral-500 font-normal">{rev.carAndArea}</p>
-                    </div>
-                  </div>
-                  <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-medium">
-                    {rev.tripType}
-                  </span>
-                </div>
+        {/* Reviews List / Loading / Error / Empty State (Strictly Backend Data) */}
+        {reviewsLoading && reviewsList.length === 0 ? (
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-3 gap-6 py-2">
+            {[0, 1, 2].map((idx) => (
+              <div key={idx} className="p-6 sm:p-7 bg-white rounded-3xl border border-neutral-200/90 space-y-4 animate-pulse">
+                <div className="h-4 w-24 bg-neutral-200 rounded" />
+                <div className="h-5 w-3/4 bg-neutral-200 rounded" />
+                <div className="h-16 w-full bg-neutral-200 rounded" />
+                <div className="h-8 w-1/2 bg-neutral-200 rounded" />
               </div>
             ))}
           </div>
-        </div>
+        ) : reviewsError && reviewsList.length === 0 ? (
+          <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="bg-red-50/70 rounded-3xl p-8 text-center border border-red-200 space-y-3">
+              <p className="text-base font-bold text-neutral-950 font-sans">Could Not Load Reviews</p>
+              <p className="text-sm text-neutral-600">{reviewsError}</p>
+              <button
+                type="button"
+                onClick={loadReviews}
+                className="px-5 py-2.5 bg-neutral-950 text-white rounded-full text-xs font-semibold hover:bg-neutral-800 transition-all cursor-pointer"
+              >
+                Retry Loading Reviews
+              </button>
+            </div>
+          </div>
+        ) : reviewsList.length === 0 ? (
+          <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="bg-white rounded-3xl p-10 text-center border border-neutral-200 space-y-3">
+              <p className="text-lg font-bold text-neutral-950 font-sans">No Verified Reviews Yet</p>
+              <p className="text-sm text-neutral-600">
+                Verified customer reviews submitted with a driver&apos;s permanent Review OTP will appear here.
+              </p>
+              <button
+                type="button"
+                onClick={() => setIsReviewModalOpen(true)}
+                className="px-6 py-3 bg-neutral-950 hover:bg-neutral-800 text-white font-bold rounded-full text-xs sm:text-sm transition-all cursor-pointer"
+              >
+                Write the First Driver Review
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="w-full overflow-hidden mask-gradient-x py-2">
+            <div className="animate-marquee-reviews gap-6">
+              {/* First Set of Backend Review Cards */}
+              {reviewsList.map((rev, idx) => {
+                const displayInitials =
+                  rev.initials ||
+                  (rev.author || 'CU')
+                    .trim()
+                    .split(' ')
+                    .map((w) => w[0])
+                    .slice(0, 2)
+                    .join('')
+                    .toUpperCase();
+                const displayDate =
+                  rev.date ||
+                  (rev.createdAt
+                    ? new Date(rev.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+                    : 'Verified Trip');
+                return (
+                  <div
+                    key={`rev-a-${rev.id || rev._id || idx}`}
+                    className="w-[320px] sm:w-95 shrink-0 p-6 sm:p-7 bg-white rounded-3xl border border-neutral-200/90 shadow-2xs hover:shadow-lg hover:border-neutral-400 transition-all flex flex-col justify-between space-y-4"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-0.5 text-amber-500 text-xs">
+                          <span>{'★'.repeat(rev.rating || 5)}</span>
+                        </div>
+                        <span className="text-xs font-medium text-neutral-400">
+                          {displayDate}
+                        </span>
+                      </div>
+                      <h3 className="font-sans font-bold text-base sm:text-lg text-neutral-950 tracking-tight leading-snug">
+                        “{rev.title}”
+                      </h3>
+                      <p className="text-sm text-neutral-600 leading-relaxed font-normal">
+                        “{rev.quote}”
+                      </p>
+                    </div>
+
+                    <div className="pt-4 border-t border-neutral-100 flex items-center justify-between">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-xl bg-neutral-950 text-white font-bold text-xs flex items-center justify-center font-sans shrink-0 shadow-2xs">
+                          {displayInitials}
+                        </div>
+                        <div>
+                          <h4 className="font-bold tracking-tight text-neutral-950 text-xs sm:text-sm font-sans">{rev.author}</h4>
+                          <p className="text-xs text-neutral-500 font-normal">{rev.carAndArea || 'Hyderabad · Car Owner'}</p>
+                        </div>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-medium">
+                        {rev.tripType || 'Verified Trip'}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {/* Duplicated Set of Backend Review Cards for Seamless Infinite Loop */}
+              {reviewsList.length > 1 &&
+                reviewsList.map((rev, idx) => {
+                  const displayInitials =
+                    rev.initials ||
+                    (rev.author || 'CU')
+                      .trim()
+                      .split(' ')
+                      .map((w) => w[0])
+                      .slice(0, 2)
+                      .join('')
+                      .toUpperCase();
+                  const displayDate =
+                    rev.date ||
+                    (rev.createdAt
+                      ? new Date(rev.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+                      : 'Verified Trip');
+                  return (
+                    <div
+                      key={`rev-b-${rev.id || rev._id || idx}`}
+                      aria-hidden="true"
+                      className="w-[320px] sm:w-95 shrink-0 p-6 sm:p-7 bg-white rounded-3xl border border-neutral-200/90 shadow-2xs hover:shadow-lg hover:border-neutral-400 transition-all flex flex-col justify-between space-y-4"
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-0.5 text-amber-500 text-xs">
+                            <span>{'★'.repeat(rev.rating || 5)}</span>
+                          </div>
+                          <span className="text-xs font-medium text-neutral-400">
+                            {displayDate}
+                          </span>
+                        </div>
+                        <h3 className="font-sans font-bold text-base sm:text-lg text-neutral-950 tracking-tight leading-snug">
+                          “{rev.title}”
+                        </h3>
+                        <p className="text-sm text-neutral-600 leading-relaxed font-normal">
+                          “{rev.quote}”
+                        </p>
+                      </div>
+
+                      <div className="pt-4 border-t border-neutral-100 flex items-center justify-between">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-8 h-8 rounded-xl bg-neutral-950 text-white font-bold text-xs flex items-center justify-center font-sans shrink-0 shadow-2xs">
+                            {displayInitials}
+                          </div>
+                          <div>
+                            <h4 className="font-bold tracking-tight text-neutral-950 text-xs sm:text-sm font-sans">{rev.author}</h4>
+                            <p className="text-xs text-neutral-500 font-normal">{rev.carAndArea || 'Hyderabad · Car Owner'}</p>
+                          </div>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-medium">
+                          {rev.tripType || 'Verified Trip'}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+        )}
       </section>
 
       {/* OTP-VERIFIED DRIVER REVIEW MODAL */}

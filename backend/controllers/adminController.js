@@ -4,6 +4,7 @@ const bookingService = require('../services/bookingService');
 const adminService = require('../services/adminService');
 const { successResponse, errorResponse, paginatedResponse } = require('../utils/apiResponse');
 const { asyncHandler } = require('../utils/errorHandler');
+const { setAuthCookies } = require('../utils/cookies');
 const { HTTP_STATUS, PAGINATION } = require('../config/constants');
 
 const getAdminDriversHandler = asyncHandler(async (req, res) => {
@@ -142,6 +143,7 @@ const getAdminBookingsHandler = asyncHandler(async (req, res) => {
 
 const adminLoginHandler = asyncHandler(async (req, res) => {
   const result = await adminService.authenticateAdmin(req.body);
+  setAuthCookies(res, { token: result.token });
   return successResponse(res, result, 'Authentication successful');
 });
 
@@ -152,6 +154,7 @@ const requestPasswordSetupHandler = asyncHandler(async (req, res) => {
 
 const setPasswordHandler = asyncHandler(async (req, res) => {
   const result = await adminService.setAdminPassword(req.body);
+  setAuthCookies(res, { token: result.token });
   return successResponse(res, result, 'Password updated successfully');
 });
 

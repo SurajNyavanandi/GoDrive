@@ -34,8 +34,10 @@ import {
   uploadDriverDocsApi,
   subscribeDriverPlanApi,
   updateDriverSelfProfileApi,
-  getApiUrl,
+  fetchDriverBookingsApi,
+  logoutApi,
 } from '../utils/api';
+import { clearAuthSession } from '../services/api';
 import {
   validateIndianMobile,
   validateAadhaar,
@@ -122,41 +124,30 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
   const [driverBookings, setDriverBookings] = useState([]);
 
   useEffect(() => {
+    const handleUnauthorized = () => {
+      setLoggedInDriver(null);
+      setMode('login');
+      setLoginStep('phone');
+      toast.error('Driver session expired. Please sign in again.');
+    };
+    window.addEventListener('auth:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('auth:unauthorized', handleUnauthorized);
+  }, []);
+
+  useEffect(() => {
     if (!loggedInDriver) return;
     let isMounted = true;
     async function loadDriverBookings() {
       try {
-        const res = await fetch(getApiUrl(`/api/bookings?driverId=${loggedInDriver.id}`));
-        if (res.ok) {
-          const json = await res.json();
-          if (isMounted && json.success && Array.isArray(json.data) && json.data.length > 0) {
-            setDriverBookings(json.data);
-            return;
-          }
+        const data = await fetchDriverBookingsApi(loggedInDriver.id);
+        if (isMounted) {
+          setDriverBookings(Array.isArray(data) ? data : []);
         }
       } catch (err) {
-        console.warn('Could not fetch driver bookings:', err);
-      }
-
-      // Default sample duty site location for immediate testing
-      if (isMounted) {
-        setDriverBookings([
-          {
-            id: `BK-DEMO-101`,
-            driverId: loggedInDriver.id,
-            driverName: loggedInDriver.name,
-            customerName: 'Vikramaditya Reddy',
-            customerPhone: '+91 98491 55667',
-            date: new Date().toISOString().split('T')[0],
-            time: '14:30',
-            hours: '4 Hours City Duty',
-            dutyCategory: 'city',
-            pickupAddress: 'Tower 4, Mindspace IT Park, Hitec City, Hyderabad',
-            mapsUrl: 'https://www.google.com/maps/search/?api=1&query=Mindspace+IT+Park+Hitec+City+Hyderabad',
-            totalCost: 700,
-            status: 'Confirmed',
-          },
-        ]);
+        if (isMounted) {
+          setDriverBookings([]);
+          toast.error(err?.message || 'Unable to load assigned duties from server.');
+        }
       }
     }
     loadDriverBookings();
@@ -241,6 +232,9 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
     try {
       const res = await loginDriverApi(clean);
       if (res && res.success && res.driver && res.driver.isApproved && !res.driver.isRejected) {
+        if (res.token) {
+          localStorage.setItem('vt_auth_token', res.token);
+        }
         setLoggedInDriver(res.driver);
         setMode('dashboard');
         toast.success(`Welcome back, ${res.driver.name}! Logged into Driver Portal.`);
@@ -302,6 +296,9 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
     try {
       const res = await loginDriverApi(loginPhone, cleanOtp);
       if (res.success && res.driver) {
+        if (res.token) {
+          localStorage.setItem('vt_auth_token', res.token);
+        }
         setLoggedInDriver(res.driver);
         setMode('dashboard');
         toast.success(`Welcome back, ${res.driver.name}!`);
@@ -315,7 +312,9 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await logoutApi();
+    clearAuthSession();
     setLoggedInDriver(null);
     setMode('login');
     setLoginStep('phone');
@@ -328,9 +327,11 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
     const newStatus = loggedInDriver.status === 'Available' ? 'Offline' : 'Available';
     try {
       const res = await updateDriverStatusApi(loggedInDriver.id, newStatus);
-      if (res.success) {
+      if (res?.success) {
         setLoggedInDriver(res.driver);
         toast.success(`Duty status updated to ${newStatus}`);
+      } else {
+        toast.error(res?.message || 'Failed to update duty status');
       }
     } catch {
       toast.error('Failed to update duty status');
@@ -356,13 +357,32 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
     e.preventDefault();
     if (!loggedInDriver) return;
     try {
-      const res = await updateDriverSelfProfileApi(loggedInDriver.id, editForm);
+      const { photoFile, ...restForm } = editForm;
+      const profilePayload = { ...restForm };
+
+      if (photoFile instanceof File) {
+        const uploadData = new FormData();
+        uploadData.append('photo', photoFile);
+        const uploadRes = await uploadDriverDocsApi(uploadData);
+        const uploadedUrls = uploadRes?.urls || uploadRes?.data || {};
+        if (uploadRes?.success && uploadedUrls.photo) {
+          profilePayload.photo = uploadedUrls.photo;
+        } else {
+          toast.error(uploadRes?.message || 'Failed to upload profile photo. Please try again.');
+          return;
+        }
+      } else if (typeof profilePayload.photo === 'string' && profilePayload.photo.startsWith('data:image/')) {
+        // Avoid sending raw base64 image payloads in JSON updates
+        delete profilePayload.photo;
+      }
+
+      const res = await updateDriverSelfProfileApi(loggedInDriver.id, profilePayload);
       if (res.success) {
-        setLoggedInDriver(res.driver || { ...loggedInDriver, ...editForm });
+        setLoggedInDriver(res.driver || { ...loggedInDriver, ...profilePayload });
         setIsEditProfileOpen(false);
         toast.success('Your profile details and custom rates were updated!');
       } else {
-        toast.error('Failed to update profile');
+        toast.error(res.message || 'Failed to update profile');
       }
     } catch {
       toast.error('Error updating profile');
@@ -375,23 +395,26 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
     setSubscribeLoading(true);
 
     triggerDriverRegistrationRazorpay({
-      type: planType,
+      driverType: planType,
       fee: amount,
       driverName: loggedInDriver.name,
       onPaymentSuccess: async () => {
         try {
           const res = await subscribeDriverPlanApi(loggedInDriver.id, planType);
-          if (res.success && res.driver) {
+          if (res?.success && res.driver) {
             setLoggedInDriver(res.driver);
-            toast.success(`Subscription activated! Added +30 days to your homepage listing.`);
+            toast.success('Subscription activated! Added +30 days to your homepage listing.');
           } else {
-            toast.success('Payment received & 30 days added to your subscription!');
+            toast.error(res?.message || 'Subscription update failed on server.');
           }
-        } catch {
-          toast.success('Subscription plan renewed successfully!');
+        } catch (err) {
+          toast.error(err?.message || 'Subscription update failed on server.');
         } finally {
           setSubscribeLoading(false);
         }
+      },
+      onPaymentError: () => {
+        setSubscribeLoading(false);
       },
     });
   };
@@ -452,7 +475,10 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
 
     let finalLicenseUrl = formData.licensePhotoPreview;
     let finalAadhaarUrl = formData.aadhaarPhotoPreview;
-    let finalHeadshotUrl = formData.photoPreview || 'https://res.cloudinary.com/demo/image/upload/sample.jpg';
+    let finalHeadshotUrl =
+      formData.photoPreview && !formData.photoPreview.startsWith('data:image/')
+        ? formData.photoPreview
+        : '';
 
     // Ensure documents upload complete first via /api/drivers/upload-docs
     if (
@@ -485,7 +511,7 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
           toast.error(uploadRes?.message || 'Failed to upload verification documents. Please try again.');
           return;
         }
-      } catch (uploadErr) {
+      } catch {
         setRegisterLoading(false);
         setUploadStatusText('');
         toast.error('Network error during document upload. Please try again.');
@@ -520,7 +546,7 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
     };
 
     triggerDriverRegistrationRazorpay({
-      type: registrationType,
+      driverType: registrationType === 'combined' ? 'combined' : registrationType === 'hourly' ? 'freelance' : 'permanent',
       fee,
       driverName: formData.name,
       onPaymentSuccess: async () => {
@@ -556,6 +582,9 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
         } finally {
           setRegisterLoading(false);
         }
+      },
+      onPaymentError: () => {
+        setRegisterLoading(false);
       },
     });
   };
@@ -634,11 +663,17 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
           {/* Driver Welcome Card */}
           <div className="bg-[#121212] text-white rounded-3xl p-6 sm:p-8 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-6">
             <div className="flex items-center gap-4">
-              <img
-                src={loggedInDriver.photo || 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%239CA3AF"%3E%3Cpath d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 4c1.93 0 3.5 1.57 3.5 3.5S13.93 13 12 13s-3.5-1.57-3.5-3.5S10.07 6 12 6zm0 14c-2.03 0-3.8-.85-5.05-2.2.06-1.68 3.37-2.6 5.05-2.6s4.99.92 5.05 2.6c-1.25 1.35-3.02 2.2-5.05 2.2z"/%3E%3C/svg%E2%80%9D'}
-                alt={loggedInDriver.name}
-                className="w-16 h-16 rounded-2xl object-cover border-2 border-neutral-700 bg-neutral-800 shrink-0"
-              />
+              {loggedInDriver.photo ? (
+                <img
+                  src={loggedInDriver.photo}
+                  alt={loggedInDriver.name}
+                  className="w-16 h-16 rounded-2xl object-cover border-2 border-neutral-700 bg-neutral-800 shrink-0"
+                />
+              ) : (
+                <div className="w-16 h-16 rounded-2xl border-2 border-neutral-700 bg-neutral-800 text-white font-bold text-lg flex items-center justify-center shrink-0">
+                  {(loggedInDriver.name || 'DR').slice(0, 2).toUpperCase()}
+                </div>
+              )}
               <div>
                 <div className="flex items-center gap-2">
                   <h2 className="text-xl font-bold font-sans text-white">{loggedInDriver.name}</h2>
@@ -720,15 +755,17 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
 
               <div className="flex items-center gap-3 bg-neutral-900/90 px-5 py-3 rounded-2xl border border-emerald-500/40 shrink-0">
                 <div className="font-mono text-2xl sm:text-3xl font-black text-emerald-400 tracking-widest">
-                  {loggedInDriver.reviewOtp || '4821'}
+                  {loggedInDriver.reviewOtp || '—'}
                 </div>
                 <button
                   type="button"
+                  disabled={!loggedInDriver.reviewOtp}
                   onClick={() => {
-                    navigator.clipboard.writeText(loggedInDriver.reviewOtp || '4821');
+                    if (!loggedInDriver.reviewOtp) return;
+                    navigator.clipboard.writeText(loggedInDriver.reviewOtp);
                     toast.success('Review OTP copied to clipboard!');
                   }}
-                  className="p-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition-all cursor-pointer shadow-xs"
+                  className="p-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all cursor-pointer shadow-xs"
                   title="Copy Review OTP"
                 >
                   <Copy className="w-4 h-4" />
@@ -780,96 +817,105 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
                 Renew or Upgrade Your Homepage Listing Plan (+30 Days)
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                {/* Freelance Plan ₹49 */}
-                <div className="p-5 rounded-2xl border border-neutral-200 bg-neutral-50 space-y-3 flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold uppercase tracking-wider text-neutral-500">
-                        Freelance Plan
-                      </span>
-                      <span className="text-xs font-extrabold text-neutral-950 bg-white px-2.5 py-1 rounded-full border border-neutral-200">
-                        ₹49 / month
-                      </span>
-                    </div>
-                    <div className="text-base font-bold text-neutral-950 font-sans mt-2">
-                      Freelance Driver
-                    </div>
-                    <p className="text-xs text-neutral-600 mt-1">
-                      For temporary city & outstation drivers. 3 months free, then ₹49/mo.
-                    </p>
-                  </div>
+                {(() => {
+                  const freelancePrice = pricingSettings?.freelanceSubscriptionPrice ?? 49;
+                  const permanentPrice = pricingSettings?.permanentSubscriptionPrice ?? 99;
+                  const combinedPrice = pricingSettings?.combinationSubscriptionPrice ?? 149;
+                  return (
+                    <>
+                      {/* Freelance Plan */}
+                      <div className="p-5 rounded-2xl border border-neutral-200 bg-neutral-50 space-y-3 flex flex-col justify-between">
+                        <div>
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold uppercase tracking-wider text-neutral-500">
+                              Freelance Plan
+                            </span>
+                            <span className="text-xs font-extrabold text-neutral-950 bg-white px-2.5 py-1 rounded-full border border-neutral-200">
+                              ₹{freelancePrice} / month
+                            </span>
+                          </div>
+                          <div className="text-base font-bold text-neutral-950 font-sans mt-2">
+                            Freelance Driver
+                          </div>
+                          <p className="text-xs text-neutral-600 mt-1">
+                            For temporary city & outstation drivers. 3 months free, then ₹{freelancePrice}/mo.
+                          </p>
+                        </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleSubscribePlan('freelance', 49)}
-                    disabled={subscribeLoading}
-                    className="w-full py-2.5 bg-neutral-950 hover:bg-neutral-800 text-white rounded-full text-xs font-bold transition-all shadow-xs cursor-pointer"
-                  >
-                    Subscribe ₹49 (+30 Days)
-                  </button>
-                </div>
+                        <button
+                          type="button"
+                          onClick={() => handleSubscribePlan('freelance', freelancePrice)}
+                          disabled={subscribeLoading}
+                          className="w-full py-2.5 bg-neutral-950 hover:bg-neutral-800 text-white rounded-full text-xs font-bold transition-all shadow-xs cursor-pointer"
+                        >
+                          Subscribe ₹{freelancePrice} (+30 Days)
+                        </button>
+                      </div>
 
-                {/* Permanent Plan ₹99 */}
-                <div className="p-5 rounded-2xl border border-neutral-300 bg-white space-y-3 flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold uppercase tracking-wider text-blue-700">
-                        Permanent Plan
-                      </span>
-                      <span className="text-xs font-extrabold text-neutral-950 bg-blue-50 px-2.5 py-1 rounded-full border border-blue-200">
-                        ₹99 / month
-                      </span>
-                    </div>
-                    <div className="text-base font-bold text-neutral-950 font-sans mt-2">
-                      Permanent Driver
-                    </div>
-                    <p className="text-xs text-neutral-600 mt-1">
-                      For full-time monthly salary drivers. 3 months free, then ₹99/mo.
-                    </p>
-                  </div>
+                      {/* Permanent Plan */}
+                      <div className="p-5 rounded-2xl border border-neutral-300 bg-white space-y-3 flex flex-col justify-between">
+                        <div>
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold uppercase tracking-wider text-blue-700">
+                              Permanent Plan
+                            </span>
+                            <span className="text-xs font-extrabold text-neutral-950 bg-blue-50 px-2.5 py-1 rounded-full border border-blue-200">
+                              ₹{permanentPrice} / month
+                            </span>
+                          </div>
+                          <div className="text-base font-bold text-neutral-950 font-sans mt-2">
+                            Permanent Driver
+                          </div>
+                          <p className="text-xs text-neutral-600 mt-1">
+                            For full-time monthly salary drivers. 3 months free, then ₹{permanentPrice}/mo.
+                          </p>
+                        </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleSubscribePlan('permanent', 99)}
-                    disabled={subscribeLoading}
-                    className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-full text-xs font-bold transition-all shadow-xs cursor-pointer"
-                  >
-                    Subscribe ₹99 (+30 Days)
-                  </button>
-                </div>
+                        <button
+                          type="button"
+                          onClick={() => handleSubscribePlan('permanent', permanentPrice)}
+                          disabled={subscribeLoading}
+                          className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-full text-xs font-bold transition-all shadow-xs cursor-pointer"
+                        >
+                          Subscribe ₹{permanentPrice} (+30 Days)
+                        </button>
+                      </div>
 
-                {/* Combination Plan ₹149 */}
-                <div className="p-5 rounded-2xl border border-amber-300 bg-amber-50/50 space-y-3 flex flex-col justify-between relative overflow-hidden">
-                  <div className="absolute top-2 right-2 bg-amber-500 text-neutral-950 px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider">
-                    Best Value
-                  </div>
-                  <div>
-                    <div className="flex items-center justify-between pt-1">
-                      <span className="text-xs font-bold uppercase tracking-wider text-amber-800">
-                        Dual Listing
-                      </span>
-                      <span className="text-xs font-extrabold text-neutral-950 bg-white px-2.5 py-1 rounded-full border border-amber-300">
-                        ₹149 / month
-                      </span>
-                    </div>
-                    <div className="text-base font-bold text-neutral-950 font-sans mt-2 flex items-center gap-1.5">
-                      <Sparkles className="w-4 h-4 text-amber-600" />
-                      Combination Driver
-                    </div>
-                    <p className="text-xs text-neutral-700 mt-1">
-                      Receive both Freelance hourly & Permanent monthly duties. 3 months free, then ₹149/mo.
-                    </p>
-                  </div>
+                      {/* Combination Plan */}
+                      <div className="p-5 rounded-2xl border border-amber-300 bg-amber-50/50 space-y-3 flex flex-col justify-between relative overflow-hidden">
+                        <div className="absolute top-2 right-2 bg-amber-500 text-neutral-950 px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider">
+                          Best Value
+                        </div>
+                        <div>
+                          <div className="flex items-center justify-between pt-1">
+                            <span className="text-xs font-bold uppercase tracking-wider text-amber-800">
+                              Dual Listing
+                            </span>
+                            <span className="text-xs font-extrabold text-neutral-950 bg-white px-2.5 py-1 rounded-full border border-amber-300">
+                              ₹{combinedPrice} / month
+                            </span>
+                          </div>
+                          <div className="text-base font-bold text-neutral-950 font-sans mt-2 flex items-center gap-1.5">
+                            <Sparkles className="w-4 h-4 text-amber-600" />
+                            Combination Driver
+                          </div>
+                          <p className="text-xs text-neutral-700 mt-1">
+                            Receive both Freelance hourly & Permanent monthly duties. 3 months free, then ₹{combinedPrice}/mo.
+                          </p>
+                        </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleSubscribePlan('combined', 149)}
-                    disabled={subscribeLoading}
-                    className="w-full py-2.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-neutral-950 rounded-full text-xs font-bold transition-all shadow-xs cursor-pointer"
-                  >
-                    Subscribe ₹149 (+30 Days)
-                  </button>
-                </div>
+                        <button
+                          type="button"
+                          onClick={() => handleSubscribePlan('combined', combinedPrice)}
+                          disabled={subscribeLoading}
+                          className="w-full py-2.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-neutral-950 rounded-full text-xs font-bold transition-all shadow-xs cursor-pointer"
+                        >
+                          Subscribe ₹{combinedPrice} (+30 Days)
+                        </button>
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
             </div>
           </div>

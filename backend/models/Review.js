@@ -11,9 +11,29 @@ const reviewSchema = new mongoose.Schema(
       type: String,
       index: true,
     },
+    driverName: {
+      type: String,
+      trim: true,
+    },
     author: {
       type: String,
       required: [true, 'Author is required'],
+      trim: true,
+    },
+    initials: {
+      type: String,
+      trim: true,
+    },
+    carAndArea: {
+      type: String,
+      trim: true,
+    },
+    tripType: {
+      type: String,
+      trim: true,
+    },
+    date: {
+      type: String,
       trim: true,
     },
     rating: {

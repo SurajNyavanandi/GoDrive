@@ -1,6 +1,13 @@
 import { Mail } from 'lucide-react';
 
-export default function Footer({ onSwitchToDriver }) {
+export default function Footer({ onSwitchToDriver, onNavigateSection }) {
+  const handleSectionLink = (e, hash) => {
+    if (onNavigateSection) {
+      e.preventDefault();
+      onNavigateSection(hash);
+    }
+  };
+
   return (
     <footer className="w-full bg-[#0A0A0A] text-white border-t border-neutral-800/80 font-sans py-10 px-4 sm:px-6 lg:px-8">
       <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
@@ -24,16 +31,32 @@ export default function Footer({ onSwitchToDriver }) {
         {/* Center: Essential Links & Social Media Icons */}
         <div className="flex flex-col items-center gap-4">
           <div className="flex flex-wrap items-center justify-center gap-6 text-xs text-neutral-400 font-medium">
-            <a href="#services" className="hover:text-white transition-colors">
+            <a
+              href="#services"
+              onClick={(e) => handleSectionLink(e, '#services')}
+              className="hover:text-white transition-colors"
+            >
               Services
             </a>
-            <a href="#drivers" className="hover:text-white transition-colors">
+            <a
+              href="#drivers"
+              onClick={(e) => handleSectionLink(e, '#drivers')}
+              className="hover:text-white transition-colors"
+            >
               Drivers
             </a>
-            <a href="#reviews" className="hover:text-white transition-colors">
+            <a
+              href="#reviews"
+              onClick={(e) => handleSectionLink(e, '#reviews')}
+              className="hover:text-white transition-colors"
+            >
               Ratings & Reviews
             </a>
-            <a href="#faq" className="hover:text-white transition-colors">
+            <a
+              href="#faq"
+              onClick={(e) => handleSectionLink(e, '#faq')}
+              className="hover:text-white transition-colors"
+            >
               FAQ
             </a>
             <button

@@ -108,11 +108,12 @@ backend/
 │   ├── healthController.js   # /health, /health/live, /health/ready probes
 │   ├── otpController.js      # Msg91 SMS OTP delivery, verification, and retry
 │   └── paymentController.js  # Razorpay order generation and signature verification
-├── middleware/
-│   ├── authMiddleware.js     # Bearer JWT protection, protectAdmin, and driver ownership
+├── middlewares/
+│   ├── authMiddleware.js     # Bearer/cookie JWT protection, protectAdmin, and driver ownership
 │   ├── rateLimiter.js        # IP-based sliding window rate limiters (standard headers)
-│   ├── schemas.js            # Comprehensive Zod validation schemas for all endpoints
 │   └── validateMiddleware.js # Generic validation runner for body, query, and params
+├── validators/
+│   └── *.validator.js        # Modular Zod validation schemas for all endpoints
 ├── models/
 │   ├── AdminHistory.js       # Immutable admin audit logs with compound indexes
 │   ├── Booking.js            # Customer trip bookings with deduplication compound indexes

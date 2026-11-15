@@ -94,12 +94,12 @@ userSchema.methods.getSignedJwtToken = function () {
   );
 };
 
-// Generate JWT refresh token with 30-day expiration
+// Generate JWT refresh token with configured expiration
 userSchema.methods.getSignedRefreshToken = function () {
   return jwt.sign(
     { id: this._id, role: this.role, email: this.email, type: 'refresh' },
     env.JWT_SECRET,
-    { expiresIn: '30d' }
+    { expiresIn: env.JWT_REFRESH_EXPIRE || '30d' }
   );
 };
 

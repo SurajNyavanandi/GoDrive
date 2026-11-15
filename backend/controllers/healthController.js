@@ -59,18 +59,22 @@ const getHealthStatus = (req, res) => {
   const isDbConnected = dbState === 1;
   const isProd = env.isProduction;
 
+  const hasMongoUri = Boolean((env.MONGO_URI || env.MONGODB_URI || '').trim());
+  const isInMemoryMode = !hasMongoUri;
+
   const healthData = {
-    status: isDbConnected ? 'ok' : (isProd ? 'error' : 'ok (sandbox mode)'),
+    status: isDbConnected ? 'ok' : isInMemoryMode ? 'ok (in-memory mode)' : (isProd ? 'error' : 'ok (sandbox mode)'),
     timestamp: new Date().toISOString(),
     uptime: Math.floor(process.uptime()),
     environment: env.NODE_ENV,
     database: {
       connected: isDbConnected,
+      mode: isDbConnected ? 'mongodb' : 'in-memory',
       state: dbState === 1 ? 'connected' : dbState === 2 ? 'connecting' : 'disconnected',
     },
   };
 
-  if (isProd && !isDbConnected) {
+  if (isProd && hasMongoUri && !isDbConnected) {
     return res.status(503).json({
       success: false,
       message: 'Service Unavailable - Database connection is degraded or disconnected.',

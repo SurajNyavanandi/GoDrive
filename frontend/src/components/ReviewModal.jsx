@@ -160,7 +160,7 @@ export default function ReviewModal({
               type="text"
               required
               maxLength={6}
-              placeholder="e.g. 4821"
+              placeholder="Enter 4-digit OTP"
               value={otp}
               onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 4))}
               className="w-full tracking-widest text-center text-lg font-mono font-black py-2.5 bg-white border border-emerald-300 rounded-xl text-neutral-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 shadow-2xs"

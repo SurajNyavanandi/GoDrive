@@ -3,13 +3,11 @@ const dns = require('dns');
 const env = require('./env');
 const logger = require('../utils/logger');
 
-// Configure reliable DNS servers to resolve MongoDB Atlas SRV records
-// across all environments (e.g. Windows where local router DNS refuses SRV queries)
 if (!env.isTest) {
   try {
     dns.setServers(['8.8.8.8', '8.8.4.4', '1.1.1.1']);
   } catch (dnsErr) {
-    logger.warn('[Database] Could not set custom DNS fallback servers:', dnsErr.message);
+    logger.warn('Could not set custom DNS servers:', dnsErr.message);
   }
 }
 
@@ -36,14 +34,13 @@ function setupConnectionListeners() {
   });
 
   mongoose.connection.on('error', (err) => {
-    logger.error('[Database] MongoDB runtime connection error:', err);
+    logger.error('[Database] MongoDB runtime connection error', err);
   });
 }
 
 /**
- * Connect to MongoDB database instance with connection pooling and retry logic.
- * @param {number} maxRetries
- * @param {number} retryDelayMs
+ * Connect to MongoDB with connection pooling and retry logic.
+ * In production, throws on failure so the server does not run without a database.
  */
 const connectDB = async (maxRetries = 3, retryDelayMs = 1500) => {
   setupConnectionListeners();
@@ -60,14 +57,17 @@ const connectDB = async (maxRetries = 3, retryDelayMs = 1500) => {
       await mongoose.connection.asPromise();
       isConnected = true;
       return true;
-    } catch (_waitErr) {
+    } catch {
       // Fall through to retry connection
     }
   }
 
-  const rawUri = (env.isTest && process.env.MONGO_URI) || env.MONGO_URI || env.MONGODB_URI;
+  const rawUri = (env.isTest && process.env.MONGO_URI) || env.MONGO_URI;
   if (!rawUri) {
-    logger.info('[Database] Running in local in-memory & JSON storage mode');
+    if (env.isProduction) {
+      throw new Error('MONGO_URI is required in production mode.');
+    }
+    logger.warn('[Database] MONGO_URI not configured — running in empty in-memory mode for local development.');
     return false;
   }
 
@@ -76,19 +76,19 @@ const connectDB = async (maxRetries = 3, retryDelayMs = 1500) => {
     mongoUri = `${mongoUri}/manadrivers?retryWrites=true&w=majority`;
   }
 
-  const isTest = env.isTest;
-  const effectiveMaxRetries = isTest ? 1 : maxRetries;
-  const effectiveDelay = isTest ? 50 : retryDelayMs;
+  const effectiveMaxRetries = env.isTest ? 1 : maxRetries;
+  const effectiveDelay = env.isTest ? 50 : retryDelayMs;
 
   const poolOptions = {
     maxPoolSize: 10,
     minPoolSize: 2,
     socketTimeoutMS: 45000,
-    serverSelectionTimeoutMS: isTest ? 1000 : 5000,
-    connectTimeoutMS: isTest ? 1000 : 5000,
+    serverSelectionTimeoutMS: env.isTest ? 1000 : 5000,
+    connectTimeoutMS: env.isTest ? 1000 : 5000,
     autoIndex: !env.isProduction,
   };
 
+  let lastError = null;
   for (let attempt = 1; attempt <= effectiveMaxRetries; attempt++) {
     try {
       await mongoose.connect(mongoUri, poolOptions);
@@ -96,6 +96,7 @@ const connectDB = async (maxRetries = 3, retryDelayMs = 1500) => {
       logger.info('MongoDB connected successfully with connection pooling (pool: 2-10)');
       return true;
     } catch (err) {
+      lastError = err;
       logger.warn(`[Database] Connection attempt ${attempt}/${effectiveMaxRetries} failed: ${err.message}`);
       if (attempt < effectiveMaxRetries) {
         await new Promise((resolve) => setTimeout(resolve, effectiveDelay * attempt));
@@ -103,13 +104,14 @@ const connectDB = async (maxRetries = 3, retryDelayMs = 1500) => {
     }
   }
 
-  logger.warn('[Database] Operating with local in-memory & file storage (Atlas unavailable or IP not whitelisted)');
+  if (env.isProduction) {
+    throw lastError || new Error('Failed to establish MongoDB connection in production.');
+  }
+
+  logger.warn('[Database] MongoDB unavailable — operating in local in-memory mode for development.');
   return false;
 };
 
-/**
- * Cleanly close database connections
- */
 const disconnectDB = async () => {
   try {
     if (mongoose.connection.readyState !== 0) {
@@ -118,7 +120,7 @@ const disconnectDB = async () => {
       logger.info('[Database] MongoDB connection closed cleanly');
     }
   } catch (err) {
-    logger.error('[Database] Error closing MongoDB connection:', err);
+    logger.error('[Database] Error closing MongoDB connection', err);
   }
 };
 

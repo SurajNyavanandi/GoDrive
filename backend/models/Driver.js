@@ -113,7 +113,7 @@ const driverSchema = new mongoose.Schema(
     },
     reviewOtp: {
       type: String,
-      default: '4821',
+      default: () => String(Math.floor(1000 + Math.random() * 9000)),
       select: false,
     },
     listingStatus: {

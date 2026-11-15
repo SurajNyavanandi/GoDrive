@@ -68,6 +68,17 @@ export function generateWhatsAppLocationUrl({
   return `https://wa.me/?text=${encodeURIComponent(message)}`;
 }
 
+function openExternalUrl(url) {
+  if (typeof document === 'undefined') return;
+  const link = document.createElement('a');
+  link.href = url;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
 /**
  * Open delivery/site location directly in Google Maps
  * @param {string} address
@@ -75,9 +86,7 @@ export function generateWhatsAppLocationUrl({
  */
 export function openLocationInGoogleMaps(address, coords = null) {
   const url = generateGoogleMapsUrl(address, coords);
-  if (typeof window !== 'undefined') {
-    window.open(url, '_blank', 'noopener,noreferrer');
-  }
+  openExternalUrl(url);
   return url;
 }
 
@@ -87,8 +96,6 @@ export function openLocationInGoogleMaps(address, coords = null) {
  */
 export function shareLocationOnWhatsApp(params) {
   const url = generateWhatsAppLocationUrl(params);
-  if (typeof window !== 'undefined') {
-    window.open(url, '_blank', 'noopener,noreferrer');
-  }
+  openExternalUrl(url);
   return url;
 }

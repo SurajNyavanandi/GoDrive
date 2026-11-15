@@ -6,8 +6,8 @@ const {
   verifyPayment,
   handleWebhook,
 } = require('../controllers/paymentController');
-const { validate } = require('../middleware/validateMiddleware');
-const { paymentOrderSchema, paymentVerifySchema } = require('../middleware/schemas');
+const { validate } = require('../middlewares/validateMiddleware');
+const { paymentOrderSchema, paymentVerifySchema } = require('../validators');
 
 router.get('/key', getPaymentKey);
 router.post('/order', validate(paymentOrderSchema, 'body'), createPaymentOrder);

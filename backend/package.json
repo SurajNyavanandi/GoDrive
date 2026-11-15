@@ -7,9 +7,9 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "watch": "node --watch server.js",
-    "test": "node --test tests/**/*.test.js",
+    "test": "node --test tests/*.test.js",
     "seed": "node scripts/seed.js",
-    "lint": "node -e \"process.exit(0)\"",
+    "lint": "if command -v eslint >/dev/null 2>&1; then eslint .; else node ../frontend/node_modules/.bin/eslint .; fi",
     "build": "echo \"Build complete\" && exit 0"
   },
   "engines": {
@@ -17,7 +17,6 @@
     "npm": ">=10.0.0"
   },
   "overrides": {
-    "body-parser": "^2.4.0",
     "ip-address": "^10.7.6",
     "minimatch": "^11.0.8"
   },

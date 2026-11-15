@@ -1,9 +1,9 @@
 const express = require('express');
 const router = express.Router();
 const driverController = require('../controllers/driverController');
-const { verifyDriverOwnership } = require('../middleware/authMiddleware');
+const { verifyDriverOwnership } = require('../middlewares/authMiddleware');
 const upload = require('../utils/upload');
-const { validate } = require('../middleware/validateMiddleware');
+const { validate } = require('../middlewares/validateMiddleware');
 const {
   driverLoginSchema,
   driverRegisterSchema,
@@ -13,8 +13,8 @@ const {
   driverReviewSchema,
   paginationQuerySchema,
   idParamSchema,
-} = require('../middleware/schemas');
-const { authLimiter } = require('../middleware/rateLimiter');
+} = require('../validators');
+const { authLimiter } = require('../middlewares/rateLimiter');
 
 // File upload middleware for driver KYC documents & profile photo
 const driverDocsUpload = (req, res, next) => {
@@ -25,7 +25,7 @@ const driverDocsUpload = (req, res, next) => {
   ])(req, res, (err) => {
     if (err) {
       if (err.code === 'LIMIT_FILE_SIZE') {
-        return res.status(400).json({
+        return res.status(413).json({
           success: false,
           code: 'FILE_TOO_LARGE',
           message: 'File size exceeds the 5 MB limit. Please upload photos under 5 MB.',

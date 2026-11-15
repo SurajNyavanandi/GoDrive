@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import api from '../services/api';
+import api, { clearAuthSession } from '../services/api';
 import { AuthContext } from './authContextInstance';
 
 export function AuthProvider({ children }) {
@@ -8,6 +8,13 @@ export function AuthProvider({ children }) {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
+    const handleUnauthorized = () => {
+      clearAuthSession();
+      setToken(null);
+      setUser(null);
+    };
+    window.addEventListener('auth:unauthorized', handleUnauthorized);
+
     const initAuth = async () => {
       const storedToken = localStorage.getItem('vt_auth_token');
       if (!storedToken) {
@@ -21,7 +28,7 @@ export function AuthProvider({ children }) {
           setUser(response.data.data.user);
         }
       } catch {
-        localStorage.removeItem('vt_auth_token');
+        clearAuthSession();
         setToken(null);
         setUser(null);
       } finally {
@@ -30,6 +37,7 @@ export function AuthProvider({ children }) {
     };
 
     initAuth();
+    return () => window.removeEventListener('auth:unauthorized', handleUnauthorized);
   }, []);
 
   const login = async (email, password) => {
@@ -56,11 +64,13 @@ export function AuthProvider({ children }) {
     return userData;
   };
 
-  const logout = () => {
-    localStorage.removeItem('vt_auth_token');
-    localStorage.removeItem('token');
-    localStorage.removeItem('vt_refresh_token');
-    localStorage.removeItem('refreshToken');
+  const logout = async () => {
+    try {
+      await api.post('/auth/logout');
+    } catch {
+      // Clear local session regardless of network outcome
+    }
+    clearAuthSession();
     setToken(null);
     setUser(null);
   };

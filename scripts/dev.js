@@ -1,74 +1,87 @@
 /**
- * Mana Drivers - Unified Fullstack Development Runner
- * Starts Express Backend (Port 5000) and Vite Frontend (Port 3000) concurrently.
+ * GoDrive concurrent dev runner
+ * Starts backend (port 5000) and frontend (port 3000) together.
+ * Usage:  node scripts/dev.js        (from repo root)
+ *         npm run dev                (from frontend/ — calls node ../scripts/dev.js)
  */
+
+'use strict';
 
 const { spawn } = require('child_process');
 const path = require('path');
-const fs = require('fs');
 
-const rootDir = path.resolve(__dirname, '..');
-const frontendDir = path.resolve(rootDir, 'frontend');
-const backendDir = path.resolve(rootDir, 'backend');
+const root        = path.resolve(__dirname, '..');
+const backendDir  = path.join(root, 'backend');
+const frontendDir = path.join(root, 'frontend');
 
-console.log('\x1b[36m%s\x1b[0m', '=======================================================');
-console.log('\x1b[36m%s\x1b[0m', '    🚗 Mana Drivers — Starting Fullstack Dev Servers   ');
-console.log('\x1b[36m%s\x1b[0m', '    Backend:  http://localhost:5000                   ');
-console.log('\x1b[36m%s\x1b[0m', '    Frontend: http://localhost:3000                   ');
-console.log('\x1b[36m%s\x1b[0m', '=======================================================');
+const isWin = process.platform === 'win32';
 
-// Resolve vite binary directly to avoid shell/path quoting issues on Windows
-let viteBin = path.resolve(frontendDir, 'node_modules', 'vite', 'bin', 'vite.js');
-if (!fs.existsSync(viteBin)) {
-  viteBin = path.resolve(rootDir, 'node_modules', 'vite', 'bin', 'vite.js');
-}
+function startProcess(label, cmd, args, cwd, color) {
+  const C = { green: '\x1b[32m', blue: '\x1b[34m', reset: '\x1b[0m' };
+  const c = C[color] || C.reset;
 
-// 1. Launch Backend on Port 5000
-const backend = spawn(process.execPath, ['server.js'], {
-  cwd: backendDir,
-  env: { ...process.env, PORT: '5000', STANDALONE_API: 'true' },
-  stdio: 'pipe',
-});
+  // On Windows we must use shell to resolve npm/npx — but NOT for node itself
+  const useShell = cmd !== process.execPath;
 
-// 2. Launch Frontend Vite on Port 3000
-const frontend = spawn(process.execPath, [viteBin, '--host', '0.0.0.0', '--port', '3000'], {
-  cwd: frontendDir,
-  env: { ...process.env, PORT: '3000' },
-  stdio: 'pipe',
-});
-
-function pipeOutput(stream, prefix, color) {
-  if (!stream) return;
-  stream.on('data', (chunk) => {
-    const lines = chunk.toString().split('\n');
-    for (const line of lines) {
-      if (line.trim()) {
-        console.log(`${color}${prefix}\x1b[0m ${line}`);
-      }
-    }
+  const proc = spawn(cmd, args, {
+    cwd,
+    stdio: ['inherit', 'pipe', 'pipe'],
+    shell: isWin && useShell,
+    env: { ...process.env },
+    windowsHide: true,
   });
+
+  proc.stdout.on('data', (d) =>
+    d.toString().trimEnd().split('\n').forEach((l) => console.log(`${c}[${label}]${C.reset} ${l}`))
+  );
+  proc.stderr.on('data', (d) =>
+    d.toString().trimEnd().split('\n').forEach((l) => console.error(`${c}[${label}]${C.reset} ${l}`))
+  );
+  proc.on('exit', (code) => console.log(`${c}[${label}]${C.reset} process exited (${code})`));
+
+  return proc;
 }
 
-pipeOutput(backend.stdout, '[Backend]', '\x1b[32m');
-pipeOutput(backend.stderr, '[Backend]', '\x1b[33m');
-pipeOutput(frontend.stdout, '[Frontend]', '\x1b[35m');
-pipeOutput(frontend.stderr, '[Frontend]', '\x1b[33m');
+// Kill any stale process on port 5000 first
+function killPort5000(cb) {
+  if (!isWin) return cb();
+  const killer = spawn('powershell', [
+    '-NoProfile', '-Command',
+    `$ids = (Get-NetTCPConnection -LocalPort 5000 -ErrorAction SilentlyContinue).OwningProcess | Sort-Object -Unique; foreach ($id in $ids) { if ($id -and $id -ne 0) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue } }`,
+  ], { stdio: 'inherit', shell: false, windowsHide: true });
+  killer.on('exit', cb);
+}
 
-function cleanup() {
-  console.log('\nGracefully shutting down dev servers...');
-  try {
-    if (process.platform === 'win32') {
-      spawn('taskkill', ['/pid', backend.pid, '/f', '/t']);
-      spawn('taskkill', ['/pid', frontend.pid, '/f', '/t']);
-    } else {
-      backend.kill('SIGTERM');
-      frontend.kill('SIGTERM');
-    }
-  } catch (_e) {
-    // Ignore shutdown errors
+console.log('\x1b[1m🚀 GoDrive Dev Runner\x1b[0m');
+console.log('  Backend  → http://localhost:5000');
+console.log('  Frontend → http://localhost:3000\n');
+
+killPort5000(() => {
+  // Backend: use node executable directly (no shell needed)
+  const backend = startProcess(
+    'Backend ',
+    process.execPath,
+    ['--watch', 'server.js'],
+    backendDir,
+    'green'
+  );
+
+  // Frontend: use npm (needs shell on Windows)
+  const frontend = startProcess(
+    'Frontend',
+    'npm',
+    ['run', 'dev:vite'],
+    frontendDir,
+    'blue'
+  );
+
+  function shutdown() {
+    console.log('\n\x1b[33mShutting down both servers…\x1b[0m');
+    try { backend.kill('SIGTERM');  } catch {}
+    try { frontend.kill('SIGTERM'); } catch {}
+    setTimeout(() => process.exit(0), 1500);
   }
-  process.exit(0);
-}
 
-process.on('SIGINT', cleanup);
-process.on('SIGTERM', cleanup);
+  process.on('SIGINT',  shutdown);
+  process.on('SIGTERM', shutdown);
+});

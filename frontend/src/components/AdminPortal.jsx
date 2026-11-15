@@ -42,7 +42,9 @@ import {
   adminLoginApi,
   requestAdminPasswordSetupApi,
   setAdminPasswordApi,
+  logoutApi,
 } from '../utils/api';
+import { clearAuthSession } from '../services/api';
 import { HYDERABAD_LOCALITIES } from '../utils/constants';
 import SearchableSelect from './common/SearchableSelect';
 
@@ -93,7 +95,7 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
     languages: 'Telugu, Hindi, English',
     licenseNo: '',
     aadhaarNo: '',
-    photo: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%239CA3AF"%3E%3Cpath d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 4c1.93 0 3.5 1.57 3.5 3.5S13.93 13 12 13s-3.5-1.57-3.5-3.5S10.07 6 12 6zm0 14c-2.03 0-3.8-.85-5.05-2.2.06-1.68 3.37-2.6 5.05-2.6s4.99.92 5.05 2.6c-1.25 1.35-3.02 2.2-5.05 2.2z"/%3E%3C/svg%E2%80%9D',
+    photo: '',
     subscriptionPlan: 'free_trial',
   });
 
@@ -130,6 +132,8 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
       ]);
       if (driversRes.success) {
         setDrivers(driversRes.data);
+      } else {
+        toast.error(driversRes.message || 'Failed to load drivers from backend');
       }
       if (bookingsRes.success) {
         setBookings(bookingsRes.data);
@@ -145,6 +149,15 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
   }, []);
 
   useEffect(() => {
+    const handleUnauthorized = () => {
+      setAdminAuthed(false);
+      toast.error('Admin session expired. Please sign in again.');
+    };
+    window.addEventListener('auth:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('auth:unauthorized', handleUnauthorized);
+  }, []);
+
+  useEffect(() => {
     if (!adminAuthed) return;
     let mounted = true;
     const fetchInitial = async () => {
@@ -155,7 +168,11 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
           fetchAdminBookingsApi().catch(() => ({ success: false, data: [] })),
           fetchAdminHistoryApi().catch(() => []),
         ]);
-        if (mounted && driversRes.success) setDrivers(driversRes.data);
+        if (mounted && driversRes.success) {
+          setDrivers(driversRes.data);
+        } else if (mounted && !driversRes.success) {
+          toast.error(driversRes.message || 'Failed to load drivers from backend');
+        }
         if (mounted && bookingsRes.success) setBookings(bookingsRes.data);
         if (mounted && Array.isArray(historyData)) setHistoryList(historyData);
       } catch {
@@ -241,13 +258,21 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
     e.preventDefault();
     setPricingLoading(true);
     try {
-      const res = await updatePricingSettingsApi(pricingForm);
-      if (res) {
+      const cleanPricingPayload = { ...pricingForm };
+      delete cleanPricingPayload._id;
+      delete cleanPricingPayload.__v;
+      delete cleanPricingPayload.key;
+      delete cleanPricingPayload.createdAt;
+      delete cleanPricingPayload.updatedAt;
+      const res = await updatePricingSettingsApi(cleanPricingPayload);
+      if (res?.success) {
         toast.success('Duty & Subscription pricing rates updated successfully!');
         if (onPricingUpdated) {
-          onPricingUpdated(res.data || pricingForm);
+          onPricingUpdated(res.data || cleanPricingPayload);
         }
         loadAdminHistory();
+      } else {
+        toast.error(res?.message || 'Failed to save pricing settings');
       }
     } catch {
       toast.error('Failed to save pricing settings');
@@ -310,9 +335,11 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
   const handleExtendDays = async (driverId, currentName) => {
     try {
       const res = await extendSubscriptionApi(driverId, 30);
-      if (res.success) {
+      if (res?.success) {
         toast.success(`Granted +30 bonus days to ${currentName}'s subscription!`);
         loadAdminData();
+      } else {
+        toast.error(res?.message || 'Failed to extend subscription');
       }
     } catch {
       toast.error('Failed to extend subscription');
@@ -427,10 +454,12 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
     if (!deletingDriverId) return;
     try {
       const res = await deleteDriverApi(deletingDriverId);
-      if (res.success) {
+      if (res?.success) {
         toast.success('Driver record deleted from database');
         setDeletingDriverId(null);
         loadAdminData();
+      } else {
+        toast.error(res?.message || 'Failed to delete driver');
       }
     } catch {
       toast.error('Failed to delete driver');
@@ -447,9 +476,9 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
       experience: '5',
       status: 'Available',
       languages: 'Telugu, Hindi, English',
-      licenseNo: 'TS-09-2023-0098765',
-      aadhaarNo: '9030-2604-1717',
-      photo: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%239CA3AF"%3E%3Cpath d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 4c1.93 0 3.5 1.57 3.5 3.5S13.93 13 12 13s-3.5-1.57-3.5-3.5S10.07 6 12 6zm0 14c-2.03 0-3.8-.85-5.05-2.2.06-1.68 3.37-2.6 5.05-2.6s4.99.92 5.05 2.6c-1.25 1.35-3.02 2.2-5.05 2.2z"/%3E%3C/svg%E2%80%9D',
+      licenseNo: '',
+      aadhaarNo: '',
+      photo: '',
       subscriptionPlan: 'free_trial',
     });
   };
@@ -830,9 +859,9 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
 
           <button
             type="button"
-            onClick={() => {
-              localStorage.removeItem('mana_admin_token');
-              localStorage.removeItem('vt_auth_token');
+            onClick={async () => {
+              await logoutApi();
+              clearAuthSession();
               setAdminAuthed(false);
               toast.success('Signed out successfully');
             }}
@@ -1068,12 +1097,18 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
                         {/* Driver Name & Photo */}
                         <td className="py-4 px-4">
                           <div className="flex items-center gap-3">
-                            <img
-                              src={driver.photo || 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%239CA3AF"%3E%3Cpath d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 4c1.93 0 3.5 1.57 3.5 3.5S13.93 13 12 13s-3.5-1.57-3.5-3.5S10.07 6 12 6zm0 14c-2.03 0-3.8-.85-5.05-2.2.06-1.68 3.37-2.6 5.05-2.6s4.99.92 5.05 2.6c-1.25 1.35-3.02 2.2-5.05 2.2z"/%3E%3C/svg%E2%80%9D'}
-                              alt={driver.name}
-                              className="w-10 h-10 rounded-xl object-cover bg-neutral-100 border border-neutral-200 cursor-pointer hover:opacity-80 transition-opacity"
-                              onClick={() => setSelectedDocModal({ title: `${driver.name} - Profile Headshot`, url: driver.photo, type: 'Headshot' })}
-                            />
+                            {driver.photo ? (
+                              <img
+                                src={driver.photo}
+                                alt={driver.name}
+                                className="w-10 h-10 rounded-xl object-cover bg-neutral-100 border border-neutral-200 cursor-pointer hover:opacity-80 transition-opacity"
+                                onClick={() => setSelectedDocModal({ title: `${driver.name} - Profile Headshot`, url: driver.photo, type: 'Headshot' })}
+                              />
+                            ) : (
+                              <div className="w-10 h-10 rounded-xl bg-neutral-900 text-white font-bold text-xs flex items-center justify-center border border-neutral-200 shrink-0">
+                                {(driver.name || 'DR').slice(0, 2).toUpperCase()}
+                              </div>
+                            )}
                             <div>
                               <div className="font-bold text-neutral-950 text-sm font-sans flex items-center gap-1.5">
                                 <span>{driver.name}</span>

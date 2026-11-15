@@ -1,5 +1,6 @@
 const PricingSettings = require('../models/PricingSettings');
 const { DEFAULT_PRICING } = require('../config/constants');
+const { memoryStore, isDbConnected } = require('./memoryStore');
 
 let cachedPricing = null;
 let lastFetchTime = 0;
@@ -11,6 +12,12 @@ const CACHE_TTL_MS = 60 * 1000; // 60 seconds TTL
 async function getPricingSettings() {
   const now = Date.now();
   if (cachedPricing && now - lastFetchTime < CACHE_TTL_MS) {
+    return cachedPricing;
+  }
+
+  if (!isDbConnected()) {
+    cachedPricing = { ...memoryStore.pricing };
+    lastFetchTime = now;
     return cachedPricing;
   }
 
@@ -31,6 +38,17 @@ async function getPricingSettings() {
  * Updates dynamic pricing settings (Admin action) and invalidates cache immediately.
  */
 async function updatePricingSettings(updateData) {
+  if (!isDbConnected()) {
+    memoryStore.pricing = {
+      ...memoryStore.pricing,
+      ...updateData,
+      updatedAt: new Date(),
+    };
+    cachedPricing = { ...memoryStore.pricing };
+    lastFetchTime = Date.now();
+    return cachedPricing;
+  }
+
   const updated = await PricingSettings.findOneAndUpdate(
     { key: 'global_pricing' },
     { $set: updateData },

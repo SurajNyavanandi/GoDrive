@@ -82,7 +82,7 @@ const sendOtp = async ({
   } catch (error) {
     const errorMsg = error.response?.data?.message || error.message;
     logger.error('[MSG91 Send OTP Error]', errorMsg);
-    throw new Error(`MSG91 Error: ${errorMsg}`);
+    throw new Error(`MSG91 Error: ${errorMsg}`, { cause: error });
   }
 };
 
@@ -121,7 +121,7 @@ const retryOtp = async ({ mobile, retryType = 'text' }) => {
     };
   } catch (error) {
     const errorMsg = error.response?.data?.message || error.message;
-    throw new Error(`MSG91 Retry Error: ${errorMsg}`);
+    throw new Error(`MSG91 Retry Error: ${errorMsg}`, { cause: error });
   }
 };
 

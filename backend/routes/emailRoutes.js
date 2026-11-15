@@ -4,9 +4,9 @@ const {
   sendCustomEmail,
   sendTemplateEmail,
 } = require('../controllers/emailController');
-const { protectAdmin } = require('../middleware/authMiddleware');
-const { validate } = require('../middleware/validateMiddleware');
-const { emailSendSchema, emailTemplateSchema } = require('../middleware/schemas');
+const { protectAdmin } = require('../middlewares/authMiddleware');
+const { validate } = require('../middlewares/validateMiddleware');
+const { emailSendSchema, emailTemplateSchema } = require('../validators');
 
 // Protect email dispatch endpoints to prevent open mail relay abuse
 router.post('/send', protectAdmin, validate(emailSendSchema, 'body'), sendCustomEmail);

@@ -1,3 +1,4 @@
+const env = require('./config/env'); // Loads root/backend .env via dotenv at startup
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -6,13 +7,12 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 
-const env = require('./config/env');
 const connectDB = require('./config/db');
 const apiRoutes = require('./routes');
 const { getHealthStatus, getLiveness, getReadiness } = require('./controllers/healthController');
 const { errorHandler, notFoundHandler } = require('./utils/errorHandler');
 const logger = require('./utils/logger');
-const { generalLimiter } = require('./middleware/rateLimiter');
+const { generalLimiter } = require('./middlewares/rateLimiter');
 
 // Recursive helper to sanitize MongoDB query injection operators ($ and .)
 function sanitizeMongoOperators(obj) {
@@ -75,63 +75,83 @@ async function startServer() {
     })
   );
 
-  // 3. CORS Configuration: Registered before routes so preflight OPTIONS succeed
+  // 3. CORS Configuration: Scope to API & health routes, allow configured & same-host origins
   const isProduction = env.isProduction;
-  const rawAllowed = (env.ALLOWED_ORIGINS || env.CORS_ORIGIN || '').trim();
+  const rawClientUrls = (env.CLIENT_URL || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter((o) => o && o !== '*');
 
-  let allowedOrigins = [];
-  if (rawAllowed && rawAllowed !== '*') {
-    allowedOrigins = rawAllowed.split(',').map((o) => o.trim()).filter(Boolean);
-  } else if (!isProduction) {
-    allowedOrigins = [
-      'http://localhost:3000',
-      'http://localhost:5173',
-      'http://127.0.0.1:3000',
-      'http://127.0.0.1:5173',
-    ];
-  } else {
-    allowedOrigins = ['https://manadrivers.com', 'https://www.manadrivers.com'];
-  }
+  const platformSelfOrigins = [
+    process.env.APP_URL,
+    process.env.RENDER_EXTERNAL_URL,
+    ...(process.env.NG_ALLOWED_HOSTS || '')
+      .split(',')
+      .map((h) => h.trim())
+      .filter(Boolean)
+      .map((h) => (h.startsWith('http') ? h : `https://${h}`)),
+  ]
+    .map((o) => (o || '').trim().replace(/\/+$/, ''))
+    .filter((o) => o && o !== '*');
 
-  const clientUrl = (env.CLIENT_URL || '').trim();
-  const frontendUrl = (env.FRONTEND_URL || '').trim();
-  if (clientUrl && !allowedOrigins.includes(clientUrl)) {
-    allowedOrigins.push(clientUrl);
-  }
-  if (frontendUrl && !allowedOrigins.includes(frontendUrl)) {
-    allowedOrigins.push(frontendUrl);
-  }
+  const allowedOrigins = Array.from(
+    new Set([
+      ...(rawClientUrls.length > 0
+        ? rawClientUrls.map((o) => o.replace(/\/+$/, ''))
+        : !isProduction
+          ? ['http://localhost:3000', 'http://localhost:5173', 'http://127.0.0.1:3000', 'http://127.0.0.1:5173']
+          : []),
+      ...platformSelfOrigins,
+    ])
+  );
 
-  app.use(
-    cors({
-      origin: (origin, callback) => {
-        // Allow requests with no origin (mobile apps, server-to-server, health checks)
-        if (!origin) return callback(null, true);
-
-        // Never allow wildcard when credentials are used
-        if (!isProduction && rawAllowed === '*') {
-          return callback(null, true);
-        }
-
-        if (
-          allowedOrigins.includes(origin) ||
-          (!isProduction && (origin.includes('localhost') || origin.includes('127.0.0.1'))) ||
-          origin.endsWith('.manadrivers.com') ||
-          origin.endsWith('.vercel.app')
-        ) {
-          return callback(null, true);
-        }
-
-        logger.warn(`CORS rejected origin: ${origin}`);
-        return callback(new Error(`CORS Error: Origin ${origin} not allowed by CORS policy`));
-      },
+  const corsOptionsDelegate = (req, callback) => {
+    const origin = req.headers.origin;
+    const baseOptions = {
       methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'x-admin-key', 'x-api-key'],
       exposedHeaders: ['X-Request-Id', 'x-rtb-fingerprint-id', 'request-id'],
       credentials: true,
       maxAge: 86400, // 24-hour preflight cache
-    })
-  );
+    };
+
+    // Allow requests with no origin (same-origin navigation, curl, server-to-server, health checks)
+    if (!origin) {
+      return callback(null, { ...baseOptions, origin: true });
+    }
+
+    // Allow same-host requests behind reverse proxies (AI Studio preview, Render, Nginx, Cloud Run)
+    const forwardedHost = (req.headers['x-forwarded-host'] || req.headers.host || '')
+      .toString()
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    let isSameHost = false;
+    try {
+      if (forwardedHost && new URL(origin).host.toLowerCase() === forwardedHost) {
+        isSameHost = true;
+      }
+    } catch {
+      // Malformed origin falls through to strict allowlist
+    }
+
+    const allowAll = (env.CLIENT_URL || '').includes('*') || allowedOrigins.includes('*') || !isProduction;
+
+    if (
+      allowAll ||
+      isSameHost ||
+      allowedOrigins.includes(origin) ||
+      (!isProduction && (origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:')))
+    ) {
+      return callback(null, { ...baseOptions, origin: true });
+    }
+
+    logger.warn(`CORS rejected origin: ${origin}`);
+    return callback(new Error(`CORS Error: Origin ${origin} not allowed by CORS policy`));
+  };
+
+  app.use('/api', cors(corsOptionsDelegate));
+  app.use('/health', cors(corsOptionsDelegate));
 
   // 4. Request Body Size Limits (10MB limit for driver registration, KYC and avatar uploads)
   app.use(express.json({ limit: '10mb' }));
@@ -237,7 +257,7 @@ async function startServer() {
       }
       const { createServer: createViteServer } = viteModule;
       const vite = await createViteServer({
-        server: { middlewareMode: true, host: '0.0.0.0', allowedHosts: 'all' },
+        server: { middlewareMode: true, host: '0.0.0.0', allowedHosts: 'all', hmr: false },
         appType: 'spa',
         root: frontendDir,
         configFile: path.resolve(frontendDir, 'vite.config.js'),

@@ -20,8 +20,11 @@ const pricingSettingsSchema = new mongoose.Schema(
     monthly4hMaxSalary: { type: Number, default: 25000 },
     monthly8hMinSalary: { type: Number, default: 25000 },
     monthly8hMaxSalary: { type: Number, default: 30000 },
-    monthly12hMinSalary: { type: Number, default: 30000 },
-    monthly12hMaxSalary: { type: Number, default: 40000 },
+    monthly12hMinSalary: { type: Number, default: 30000, min: 0 },
+    monthly12hMaxSalary: { type: Number, default: 40000, min: 0 },
+    monthly8hSalary: { type: Number, default: 25000, min: 0 },
+    monthly10hSalary: { type: Number, default: 28000, min: 0 },
+    monthly12hSalary: { type: Number, default: 30000, min: 0 },
   },
   {
     timestamps: true,

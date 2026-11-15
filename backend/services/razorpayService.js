@@ -85,7 +85,7 @@ const createOrder = async ({
     };
   } catch (error) {
     logger.error('[Razorpay Create Order Error]:', error);
-    throw new Error(`Razorpay Error: ${error.message}`);
+    throw new Error(`Razorpay Error: ${error.message}`, { cause: error });
   }
 };
 

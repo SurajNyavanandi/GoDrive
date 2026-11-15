@@ -1,8 +1,6 @@
 import confetti from 'canvas-confetti';
 import { toast } from 'sonner';
-import { getApiUrl, safeParseJson } from './api';
-
-
+import { createPaymentOrderApi, verifyPaymentApi } from './api';
 
 /**
  * Validates if a registered Razorpay key ID is provided
@@ -37,19 +35,24 @@ function loadRazorpayScript() {
 
 /**
  * Driver Onboarding Registration Payment
- * Freelance Driver: ₹49 (First 3 months free homepage listing)
- * Permanent Driver: ₹99 (First 3 months free homepage listing)
+ * Calls backend /api/payment/order and verifies via /api/payment/verify
  */
 export async function triggerDriverRegistrationRazorpay({
   driverName = 'Driver',
   driverType = 'freelance',
   fee = 49,
   onPaymentSuccess,
+  onPaymentError,
 }) {
   const amountInPaise = fee * 100;
-  const typeLabel = driverType === 'permanent' ? 'Permanent Driver' : 'Freelance Driver';
+  const typeLabel =
+    driverType === 'permanent'
+      ? 'Permanent Driver'
+      : driverType === 'combined'
+      ? 'Combination Driver'
+      : 'Freelance Driver';
 
-  const completePayment = () => {
+  const completePayment = (paymentDetails = {}) => {
     confetti({
       particleCount: 120,
       spread: 90,
@@ -57,173 +60,137 @@ export async function triggerDriverRegistrationRazorpay({
       colors: ['#FF5500', '#10B981', '#2563EB', '#F59E0B'],
     });
     toast.success(
-      `Payment of ₹${fee} successful! ${driverName} is registered as a ${typeLabel} on the Mana Drivers homepage (First 3 Months Free).`
+      `Payment of ₹${fee} verified! ${driverName} is registered as a ${typeLabel} on the Mana Drivers homepage.`
     );
     if (typeof onPaymentSuccess === 'function') {
-      onPaymentSuccess();
+      onPaymentSuccess(paymentDetails);
     }
   };
 
-  // 1. Initialize order via Backend API (/api/payment/order)
-  let serverOrder = null;
+  // 1. Initialize order strictly via Backend API (/api/payment/order)
+  let serverOrder;
   try {
-    const orderRes = await fetch(getApiUrl('/api/payment/order'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        amount: fee,
-        currency: 'INR',
-        receipt: `reg_${Date.now()}`,
-        notes: { driverName, typeLabel },
-      }),
+    const orderJson = await createPaymentOrderApi({
+      amount: fee,
+      currency: 'INR',
+      receipt: `reg_${Date.now()}`,
+      notes: { driverName, typeLabel },
     });
-    if (orderRes.ok) {
-      const orderJson = await safeParseJson(orderRes);
-      if (orderJson.success && orderJson.data) {
-        serverOrder = orderJson.data;
-      }
+    if (!orderJson?.success || !orderJson.data?.order?.id) {
+      const msg = orderJson?.message || 'Unable to create payment order on server.';
+      toast.error(msg);
+      if (typeof onPaymentError === 'function') onPaymentError(new Error(msg));
+      return;
     }
+    serverOrder = orderJson.data;
   } catch (err) {
-    console.warn('Backend payment order check fallback:', err?.message);
-  }
-
-  // If backend reports simulation / test mode, complete payment cleanly
-  // without triggering external biometric/hardware port probes
-  if (serverOrder?.simulated || serverOrder?.order?.simulated) {
-    toast.info(`Sandbox simulated payment: ₹${fee} (${typeLabel} 3-Month Free Trial active)`);
-    completePayment();
+    const msg = err?.message || 'Unable to connect to payment backend.';
+    toast.error(msg);
+    if (typeof onPaymentError === 'function') onPaymentError(err);
     return;
   }
 
-  const configuredKey =
-    import.meta.env.VITE_RAZORPAY_KEY_ID ||
-    import.meta.env.RAZORPAY_KEY_ID ||
-    '';
+  const orderId = serverOrder.order.id;
 
-  const orderId = serverOrder?.order?.id;
-
-  if (isRealRazorpayKey(configuredKey) && orderId) {
-    const loaded = await loadRazorpayScript();
-    if (loaded && window.Razorpay) {
-      try {
-        const options = {
-          key: configuredKey,
-          amount: amountInPaise,
-          currency: 'INR',
-          order_id: orderId,
-          name: 'Mana Drivers Hyderabad',
-          description: `${typeLabel} Registration Fee (₹${fee} · 3 Months Free Listing)`,
-          image: 'https://cdn.razorpay.com/static/assets/logo/rzp.svg',
-          theme: {
-            color: '#FF5500',
-          },
-          prefill: {
-            name: driverName,
-            email: 'driver@manadrivers.in',
-            contact: '+919876543210',
-          },
-          handler: function () {
-            completePayment();
-          },
-          modal: {
-            ondismiss: function () {
-              toast.info('Driver registration payment cancelled.');
-            },
-          },
-        };
-
-        const rzp = new window.Razorpay(options);
-        rzp.on('payment.failed', function (response) {
-          toast.error(response?.error?.description || 'Payment failed. Please try again.');
-        });
-        rzp.open();
-        return;
-      } catch (err) {
-        console.warn('Razorpay SDK launch issue, using secure fallback:', err);
-      }
+  // 2. If backend runs in sandbox simulation mode (no Razorpay keys on server),
+  // verify sandbox order via backend /api/payment/verify
+  if (serverOrder.simulated || serverOrder.order.simulated) {
+    const verifyRes = await verifyPaymentApi({
+      razorpay_order_id: orderId,
+      razorpay_payment_id: `pay_sim_${Date.now()}`,
+      razorpay_signature: 'sandbox',
+    });
+    if (!verifyRes?.success) {
+      const msg = verifyRes?.message || 'Payment verification failed on server.';
+      toast.error(msg);
+      if (typeof onPaymentError === 'function') onPaymentError(new Error(msg));
+      return;
     }
+    completePayment(verifyRes.data || verifyRes);
+    return;
   }
 
-  toast.loading(`Connecting to Razorpay for ${typeLabel} Registration (₹${fee})...`, {
-    id: 'rzp-driver-tx',
-    duration: 800,
-  });
+  const configuredKey = serverOrder.keyId || import.meta.env.VITE_RAZORPAY_KEY_ID || '';
 
-  setTimeout(() => {
-    toast.dismiss('rzp-driver-tx');
-    completePayment();
-  }, 750);
+  if (!isRealRazorpayKey(configuredKey)) {
+    const msg = 'Payment gateway key is not configured.';
+    toast.error(msg);
+    if (typeof onPaymentError === 'function') onPaymentError(new Error(msg));
+    return;
+  }
+
+  const loaded = await loadRazorpayScript();
+  if (!loaded || !window.Razorpay) {
+    const msg = 'Failed to load Razorpay Checkout SDK.';
+    toast.error(msg);
+    if (typeof onPaymentError === 'function') onPaymentError(new Error(msg));
+    return;
+  }
+
+  try {
+    const options = {
+      key: configuredKey,
+      amount: serverOrder.order.amount || amountInPaise,
+      currency: serverOrder.order.currency || 'INR',
+      order_id: orderId,
+      name: 'Mana Drivers Hyderabad',
+      description: `${typeLabel} Registration Fee (₹${fee})`,
+      image: 'https://cdn.razorpay.com/static/assets/logo/rzp.svg',
+      theme: {
+        color: '#FF5500',
+      },
+      prefill: {
+        name: driverName,
+      },
+      handler: async function (response) {
+        const verifyRes = await verifyPaymentApi({
+          razorpay_order_id: response.razorpay_order_id,
+          razorpay_payment_id: response.razorpay_payment_id,
+          razorpay_signature: response.razorpay_signature,
+        });
+        if (verifyRes?.success) {
+          completePayment(verifyRes.data || response);
+        } else {
+          const msg = verifyRes?.message || 'Payment signature verification failed.';
+          toast.error(msg);
+          if (typeof onPaymentError === 'function') onPaymentError(new Error(msg));
+        }
+      },
+      modal: {
+        ondismiss: function () {
+          toast.info('Driver registration payment cancelled.');
+          if (typeof onPaymentError === 'function') onPaymentError(new Error('Payment cancelled'));
+        },
+      },
+    };
+
+    const rzp = new window.Razorpay(options);
+    rzp.on('payment.failed', function (response) {
+      const msg = response?.error?.description || 'Payment failed. Please try again.';
+      toast.error(msg);
+      if (typeof onPaymentError === 'function') onPaymentError(new Error(msg));
+    });
+    rzp.open();
+  } catch (err) {
+    toast.error(err?.message || 'Could not initialize Razorpay checkout.');
+    if (typeof onPaymentError === 'function') onPaymentError(err);
+  }
 }
 
 /**
- * Monthly Homepage Listing Subscription (₹99/month after 3 months)
+ * Monthly Homepage Listing Subscription renewal via backend payment endpoints
  */
-export async function triggerDriverSubscriptionRazorpay({ driverName = 'Driver', onPaymentSuccess }) {
-  const completePayment = () => {
-    confetti({
-      particleCount: 90,
-      spread: 75,
-      origin: { y: 0.6 },
-      colors: ['#FF5500', '#10B981', '#3B82F6'],
-    });
-    toast.success(`Subscription renewed for ₹99! ${driverName} remains active on the homepage for 30 more days.`);
-    if (typeof onPaymentSuccess === 'function') {
-      onPaymentSuccess();
-    }
-  };
-
-  const configuredKey =
-    import.meta.env.VITE_RAZORPAY_KEY_ID ||
-    import.meta.env.RAZORPAY_KEY_ID ||
-    '';
-
-  if (isRealRazorpayKey(configuredKey)) {
-    const loaded = await loadRazorpayScript();
-    if (loaded && window.Razorpay) {
-      try {
-        const options = {
-          key: configuredKey,
-          amount: 9900,
-          currency: 'INR',
-          name: 'Mana Drivers Hyderabad',
-          description: 'Homepage Listing Monthly Renewal (₹99/month)',
-          image: 'https://cdn.razorpay.com/static/assets/logo/rzp.svg',
-          theme: {
-            color: '#FF5500',
-          },
-          prefill: {
-            name: driverName,
-            email: 'driver@manadrivers.in',
-          },
-          handler: function () {
-            completePayment();
-          },
-          modal: {
-            ondismiss: function () {
-              toast.info('Renewal payment cancelled.');
-            },
-          },
-        };
-
-        const rzp = new window.Razorpay(options);
-        rzp.on('payment.failed', function (response) {
-          toast.error(response?.error?.description || 'Payment failed. Please try again.');
-        });
-        rzp.open();
-        return;
-      } catch (err) {
-        console.warn('Razorpay SDK launch issue, using secure fallback:', err);
-      }
-    }
-  }
-
-  toast.loading('Connecting to Razorpay for Monthly Listing Renewal (₹99)...', {
-    id: 'rzp-driver-renew',
-    duration: 800,
+export async function triggerDriverSubscriptionRazorpay({
+  driverName = 'Driver',
+  fee = 99,
+  onPaymentSuccess,
+  onPaymentError,
+}) {
+  return triggerDriverRegistrationRazorpay({
+    driverName,
+    driverType: 'permanent',
+    fee,
+    onPaymentSuccess,
+    onPaymentError,
   });
-
-  setTimeout(() => {
-    toast.dismiss('rzp-driver-renew');
-    completePayment();
-  }, 750);
 }

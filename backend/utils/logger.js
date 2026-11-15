@@ -13,7 +13,7 @@ function maskSensitiveData(str) {
     .replace(/(otp[\s:=]+)(\d{4,6})/gi, '$1******')
     // Mask passwords or tokens labeled in strings
     .replace(/(password[\s:=]+)(\S+)/gi, '$1******')
-    .replace(/(bearer[\s]+)([a-zA-Z0-9_\-\.]+)/gi, '$1[REDACTED_TOKEN]');
+    .replace(/(bearer[\s]+)([a-zA-Z0-9_.-]+)/gi, '$1[REDACTED_TOKEN]');
 }
 
 // Pino instance with automatic redaction of sensitive object keys

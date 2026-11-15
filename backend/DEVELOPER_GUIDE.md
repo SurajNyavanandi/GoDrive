@@ -81,7 +81,7 @@ itemSchema.index({ title: 'text', description: 'text' });
 ### B. Input Validation via Zod Middleware
 Never trust raw `req.body`. Use the included `validateMiddleware.js`:
 ```javascript
-const { validate, z } = require('../middleware/validateMiddleware');
+const { validate, z } = require('../middlewares/validateMiddleware');
 
 const userSchema = z.object({
   email: z.string().email(),

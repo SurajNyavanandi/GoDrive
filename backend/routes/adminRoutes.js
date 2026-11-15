@@ -1,9 +1,9 @@
 const express = require('express');
 const router = express.Router();
 const adminController = require('../controllers/adminController');
-const { protectAdmin } = require('../middleware/authMiddleware');
-const { validate } = require('../middleware/validateMiddleware');
-const { authLimiter } = require('../middleware/rateLimiter');
+const { protectAdmin } = require('../middlewares/authMiddleware');
+const { validate } = require('../middlewares/validateMiddleware');
+const { authLimiter } = require('../middlewares/rateLimiter');
 const {
   driverRegisterSchema,
   driverProfileUpdateSchema,
@@ -16,7 +16,7 @@ const {
   adminLoginSchema,
   adminRequestPasswordSetupSchema,
   adminSetPasswordSchema,
-} = require('../middleware/schemas');
+} = require('../validators');
 
 // Public Admin Authentication Endpoints (rate limited)
 router.post('/login', authLimiter, validate(adminLoginSchema, 'body'), adminController.adminLoginHandler);

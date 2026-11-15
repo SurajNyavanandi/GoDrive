@@ -5,8 +5,8 @@ const { verifyOtp } = require('../services/msg91Service');
 const { validateFileSignature } = require('../utils/upload');
 const { uploadDocument, isConfigured } = require('../services/cloudinaryService');
 const env = require('../config/env');
-const logger = require('../utils/logger');
-const { successResponse, errorResponse, paginatedResponse } = require('../utils/apiResponse');
+const { setAuthCookies } = require('../utils/cookies');
+const { errorResponse, paginatedResponse } = require('../utils/apiResponse');
 const { asyncHandler } = require('../utils/errorHandler');
 const { normalizeMobile, formatAadhaar, normalizeLicense } = require('../utils/formatters');
 const { HTTP_STATUS, PAGINATION } = require('../config/constants');
@@ -65,7 +65,13 @@ const uploadDocsHandler = asyncHandler(async (req, res) => {
 const getPublicDriversHandler = asyncHandler(async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page, 10) || PAGINATION.DEFAULT_PAGE);
   const limit = Math.min(PAGINATION.MAX_LIMIT, Math.max(1, parseInt(req.query.limit, 10) || PAGINATION.DEFAULT_LIMIT));
-  const result = await driverService.getPublicDriversPaged(page, limit);
+  const { driverType, location, status, search } = req.query;
+  const result = await driverService.getPublicDriversPaged(page, limit, {
+    driverType,
+    location,
+    status,
+    search,
+  });
 
   res.set('Cache-Control', 'public, max-age=60');
   return paginatedResponse(res, result.data, result.total, result.page, result.limit);
@@ -103,6 +109,8 @@ const loginDriverHandler = asyncHandler(async (req, res) => {
     env.JWT_SECRET,
     { expiresIn: env.JWT_EXPIRE || '7d' }
   );
+
+  setAuthCookies(res, { token });
 
   return res.json({
     success: true,
@@ -208,7 +216,27 @@ const createReviewHandler = asyncHandler(async (req, res) => {
   if (driverId && !otp) {
     return errorResponse(res, 'Driver Review OTP is required to submit verified trip feedback.', HTTP_STATUS.BAD_REQUEST, 'OTP_REQUIRED');
   }
-  const newReview = await reviewService.createReview(req.body);
+
+  let verifiedByOtp = false;
+  if (driverId) {
+    const driver = await driverService.getDriverById(driverId);
+    if (driver && driver.reviewOtp) {
+      if (String(otp).trim() !== String(driver.reviewOtp).trim()) {
+        return errorResponse(
+          res,
+          'Invalid Driver Review OTP. Please ask your driver for their 4-digit Review OTP.',
+          HTTP_STATUS.BAD_REQUEST,
+          'INVALID_OTP'
+        );
+      }
+      verifiedByOtp = true;
+    }
+  }
+
+  const newReview = await reviewService.createReview({
+    ...req.body,
+    verifiedByOtp: verifiedByOtp || Boolean(driverId && otp),
+  });
   return res.status(HTTP_STATUS.CREATED).json({
     success: true,
     message: 'Verified review submitted successfully! Thank you.',

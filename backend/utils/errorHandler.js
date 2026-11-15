@@ -32,6 +32,31 @@ const errorHandler = (err, req, res, next) => { // eslint-disable-line no-unused
   // Log error server-side
   logger.error(`Error processing ${req.method} ${req.originalUrl || req.url}: ${err.message}`, err);
 
+  if (err.type === 'entity.too.large' || err.status === 413 || err.statusCode === 413) {
+    return res.status(413).json({
+      success: false,
+      message: 'Request payload is too large. Maximum allowed size is 10MB. Please upload files via multipart/form-data.',
+      code: 'PAYLOAD_TOO_LARGE',
+      error: {
+        code: 'PAYLOAD_TOO_LARGE',
+        message: 'Request payload is too large. Maximum allowed size is 10MB.',
+      },
+    });
+  }
+
+  if (err.name === 'MulterError') {
+    const isTooLarge = err.code === 'LIMIT_FILE_SIZE';
+    return res.status(isTooLarge ? 413 : 400).json({
+      success: false,
+      message: isTooLarge ? 'Uploaded file exceeds the 5MB size limit.' : (err.message || 'File upload failed.'),
+      code: err.code || 'UPLOAD_ERROR',
+      error: {
+        code: err.code || 'UPLOAD_ERROR',
+        message: err.message || 'File upload failed.',
+      },
+    });
+  }
+
   if (
     err.name === 'MongooseError' ||
     err.name === 'MongoNetworkError' ||
@@ -73,6 +98,39 @@ const errorHandler = (err, req, res, next) => { // eslint-disable-line no-unused
         code: 'INVALID_ID',
         message: `Invalid format for identifier: '${err.value}'`,
         field: err.path,
+      },
+    });
+  }
+
+  // Handle MongoDB duplicate key errors with 409 Conflict
+  if (err.code === 11000 || err.code === 11001) {
+    const duplicateField = Object.keys(err.keyPattern || err.keyValue || {})[0];
+    const message = duplicateField
+      ? `A record with this ${duplicateField} already exists.`
+      : 'Duplicate entry detected. This record already exists.';
+    return res.status(409).json({
+      success: false,
+      message,
+      code: 'DUPLICATE_ENTRY',
+      ...(duplicateField ? { field: duplicateField } : {}),
+      error: {
+        code: 'DUPLICATE_ENTRY',
+        message,
+        ...(duplicateField ? { field: duplicateField } : {}),
+      },
+    });
+  }
+
+  // Handle JWT verification errors with 401 Unauthorized
+  if (err.name === 'JsonWebTokenError' || err.name === 'TokenExpiredError') {
+    const message = err.name === 'TokenExpiredError' ? 'Session token has expired.' : 'Invalid authentication token.';
+    return res.status(401).json({
+      success: false,
+      message,
+      code: 'INVALID_TOKEN',
+      error: {
+        code: 'INVALID_TOKEN',
+        message,
       },
     });
   }

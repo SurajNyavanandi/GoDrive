@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { X, Calendar, Clock, MapPin, Star, MessageCircle, AlertTriangle, ShieldCheck, Info, Navigation, AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { validateAddress, validateIndianMobile } from '../utils/helpers';
-import { calculateCityFare, calculateOutstationFare, MONTHLY_DUTY_TIERS, getMonthlyTier, ALLOWED_CITY_BOOKING_HOURS } from '../utils/pricingEngine';
+import { calculateCityFare, calculateOutstationFare, getMonthlyTiers, getMonthlyTier, ALLOWED_CITY_BOOKING_HOURS } from '../utils/pricingEngine';
 import { HYDERABAD_LOCALITIES } from '../utils/constants';
 import { fetchReviewsApi } from '../utils/api';
 import SearchableSelect from './common/SearchableSelect';
@@ -203,11 +203,15 @@ export default function BookingModal({ driver, isOpen, onClose, onBookingConfirm
   useEffect(() => {
     let mounted = true;
     if (driver?.id) {
-      fetchReviewsApi(driver.id).then((revs) => {
-        if (mounted && Array.isArray(revs)) {
-          setDriverReviews(revs);
-        }
-      });
+      fetchReviewsApi(driver.id)
+        .then((revs) => {
+          if (mounted && Array.isArray(revs)) {
+            setDriverReviews(revs);
+          }
+        })
+        .catch(() => {
+          if (mounted) setDriverReviews([]);
+        });
     }
     return () => { mounted = false; };
   }, [driver?.id]);
@@ -378,11 +382,17 @@ Please confirm your availability!`;
         <form onSubmit={handleSubmit} className="p-6 sm:p-8 overflow-y-auto space-y-5">
           {/* Driver Mini Card */}
           <div className="flex items-center gap-4 p-4 rounded-2xl bg-neutral-50 border border-neutral-100">
-            <img
-              src={driver.photo}
-              alt={driver.name}
-              className="w-14 h-14 rounded-full object-cover border-2 border-white shadow-xs shrink-0"
-            />
+            {driver.photo ? (
+              <img
+                src={driver.photo}
+                alt={driver.name}
+                className="w-14 h-14 rounded-full object-cover border-2 border-white shadow-xs shrink-0"
+              />
+            ) : (
+              <div className="w-14 h-14 rounded-full bg-neutral-900 text-white font-bold text-base flex items-center justify-center border-2 border-white shadow-xs shrink-0">
+                {(driver.name || 'DR').slice(0, 2).toUpperCase()}
+              </div>
+            )}
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between">
                 <h3 className="font-bold text-sm sm:text-base text-neutral-900 truncate">
@@ -390,7 +400,7 @@ Please confirm your availability!`;
                 </h3>
                 <span className="flex items-center gap-1 text-xs font-semibold text-amber-500">
                   <Star className="w-3.5 h-3.5 fill-current" />
-                  {driver.rating || '5.0'}
+                  {driver.rating ?? '5.0'}
                 </span>
               </div>
               <p className="text-xs text-neutral-500 truncate">
@@ -592,11 +602,14 @@ Please confirm your availability!`;
             );
           })()}
 
-          {dutyCategory === 'outstation' && (
+          {dutyCategory === 'outstation' && (() => {
+            const outstationFlat = pricingSettings?.outstationFlatRate ?? 2000;
+            const outstationInterstate = pricingSettings?.outstationInterstateRate ?? 2500;
+            return (
             <div className="p-4 bg-neutral-50 rounded-2xl border border-neutral-200 space-y-3.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-neutral-900">Trip Scope</span>
-                <span className="text-xs font-bold text-emerald-700">₹2,000 / day flat</span>
+                <span className="text-xs font-bold text-emerald-700">₹{outstationFlat.toLocaleString('en-IN')} / day flat</span>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -611,7 +624,7 @@ Please confirm your availability!`;
                       : 'bg-white text-neutral-700 border-neutral-200 hover:bg-neutral-100'
                   }`}
                 >
-                  Single Day Outstation · ₹2,000
+                  Single Day Outstation · ₹{outstationFlat.toLocaleString('en-IN')}
                 </button>
                 <button
                   type="button"
@@ -622,7 +635,7 @@ Please confirm your availability!`;
                       : 'bg-white text-neutral-700 border-neutral-200 hover:bg-neutral-100'
                   }`}
                 >
-                  Multi-Day / Interstate · ₹2,500/day
+                  Multi-Day / Interstate · ₹{outstationInterstate.toLocaleString('en-IN')}/day
                 </button>
               </div>
 
@@ -673,13 +686,14 @@ Please confirm your availability!`;
                 </label>
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {dutyCategory === 'monthly' && (
             <div className="p-4 bg-neutral-50 rounded-2xl border border-neutral-200 space-y-3">
               <span className="text-xs font-bold text-neutral-900 block">Select Monthly Duty Tier (Salary in Range)</span>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                {MONTHLY_DUTY_TIERS.map((tier) => (
+                {getMonthlyTiers(pricingSettings).map((tier) => (
                   <button
                     key={tier.id}
                     type="button"

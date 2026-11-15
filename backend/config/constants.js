@@ -18,6 +18,9 @@ const DEFAULT_PRICING = Object.freeze({
   monthly8hMaxSalary: 30000,
   monthly12hMinSalary: 30000,
   monthly12hMaxSalary: 40000,
+  monthly8hSalary: 25000,
+  monthly10hSalary: 28000,
+  monthly12hSalary: 30000,
 });
 
 const PAGINATION = Object.freeze({
