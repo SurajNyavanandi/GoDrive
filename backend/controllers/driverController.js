@@ -57,6 +57,7 @@ const uploadDocsHandler = asyncHandler(async (req, res) => {
     success: true,
     message: 'Documents uploaded successfully',
     urls,
+    data: urls,
     isCloudinary: isConfigured,
   });
 });

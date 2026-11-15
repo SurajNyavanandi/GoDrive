@@ -23,6 +23,9 @@ router.post('/login', authLimiter, validate(adminLoginSchema, 'body'), adminCont
 router.post('/request-password-setup', authLimiter, validate(adminRequestPasswordSetupSchema, 'body'), adminController.requestPasswordSetupHandler);
 router.post('/set-password', authLimiter, validate(adminSetPasswordSchema, 'body'), adminController.setPasswordHandler);
 
+// Public Pricing read access (no auth required to view current rates)
+router.get('/pricing', adminController.getPricingHandler);
+
 // Enforce server-side Admin Authentication for all protected admin routes
 router.use(protectAdmin);
 
@@ -43,7 +46,6 @@ router.put('/drivers/:id/unblock', validate(idParamSchema, 'params'), adminContr
 router.patch('/drivers/:id/unblock', validate(idParamSchema, 'params'), adminController.unblockDriverHandler);
 router.post('/drivers/restore', validate(adminRestoreSchema, 'body'), adminController.restoreDriverHandler);
 router.get('/history', validate(paginationQuerySchema, 'query'), adminController.getAdminHistoryHandler);
-router.get('/pricing', adminController.getPricingHandler);
 router.put('/pricing', validate(adminPricingSchema, 'body'), adminController.updatePricingHandler);
 router.patch('/pricing', validate(adminPricingSchema, 'body'), adminController.updatePricingHandler);
 router.get('/bookings', validate(paginationQuerySchema, 'query'), adminController.getAdminBookingsHandler);

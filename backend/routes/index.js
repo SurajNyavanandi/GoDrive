@@ -8,6 +8,7 @@ const paymentRoutes = require('./paymentRoutes');
 const driverRoutes = require('./driverRoutes');
 const adminRoutes = require('./adminRoutes');
 const bookingRoutes = require('./bookingRoutes');
+const adminController = require('../controllers/adminController');
 
 router.use('/health', healthRoutes);
 router.use('/auth', authRoutes);
@@ -17,5 +18,6 @@ router.use('/payment', paymentRoutes);
 router.use('/drivers', driverRoutes);
 router.use('/admin', adminRoutes);
 router.use('/bookings', bookingRoutes);
+router.get('/pricing', adminController.getPricingHandler);
 
 module.exports = router;

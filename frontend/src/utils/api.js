@@ -1,19 +1,6 @@
 import logger from './logger';
 
 export function getApiUrl(path) {
-  let base = (
-    import.meta.env?.VITE_API_URL ||
-    import.meta.env?.VITE_BACKEND_API_URL ||
-    import.meta.env?.BACKEND_API_URL ||
-    ''
-  ).trim();
-
-  // Strip trailing slashes and trailing /api instances from base URL
-  while (base.endsWith('/')) base = base.slice(0, -1);
-  while (base.endsWith('/api')) base = base.slice(0, -4);
-  while (base.endsWith('/')) base = base.slice(0, -1);
-
-  // Clean path: strip leading /api if present to obtain relative route path
   let clean = path ? String(path).trim() : '';
   if (!clean.startsWith('/')) clean = `/${clean}`;
   while (clean.startsWith('/api/') || clean === '/api') {
@@ -26,6 +13,28 @@ export function getApiUrl(path) {
   }
 
   const finalPath = `/api${clean.startsWith('/') ? clean : `/${clean}`}`;
+
+  // In the browser on localhost / 127.0.0.1, always use relative /api
+  // to leverage Vite's dev proxy to port 5000 and avoid ERR_CONNECTION_REFUSED / CORS issues
+  if (typeof window !== 'undefined') {
+    const hostname = window.location.hostname;
+    if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '0.0.0.0') {
+      return finalPath;
+    }
+  }
+
+  let base = (
+    import.meta.env?.VITE_API_URL ||
+    import.meta.env?.VITE_BACKEND_API_URL ||
+    import.meta.env?.BACKEND_API_URL ||
+    ''
+  ).trim();
+
+  // Strip trailing slashes and trailing /api instances from base URL
+  while (base.endsWith('/')) base = base.slice(0, -1);
+  while (base.endsWith('/api')) base = base.slice(0, -4);
+  while (base.endsWith('/')) base = base.slice(0, -1);
+
   return base ? `${base}${finalPath}` : finalPath;
 }
 
@@ -197,9 +206,22 @@ export const subscribeDriverPlanApi = subscribeDriverApi;
 
 export async function uploadDriverDocsApi(formData) {
   try {
+    // For multipart/form-data uploads, DO NOT manually set Content-Type header.
+    // The browser must automatically set Content-Type with the unique multipart boundary.
+    const headers = {};
+    if (typeof window !== 'undefined') {
+      const token =
+        localStorage.getItem('mana_admin_token') ||
+        localStorage.getItem('vt_auth_token') ||
+        localStorage.getItem('token') ||
+        localStorage.getItem('godrive_admin_token');
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+    }
     const res = await fetch(getApiUrl('/api/drivers/upload-docs'), {
       method: 'POST',
-      headers: getAdminHeaders(),
+      headers,
       body: formData,
     });
     return await safeParseJson(res, 'Document upload failed.');
@@ -400,12 +422,22 @@ export async function fetchAdminHistoryApi() {
 
 export async function fetchPricingSettingsApi() {
   try {
-    const res = await fetch(getApiUrl('/api/admin/pricing'), {
-      headers: getAdminHeaders(),
-    });
+    // 1. Primary: Dedicated public pricing endpoint
+    const res = await fetch(getApiUrl('/api/pricing'));
     if (res.ok) {
       const json = await safeParseJson(res);
-      if (json.success && json.data) return json.data;
+      if (json && json.success && json.data) return json.data;
+      if (json && json.data) return json.data;
+    }
+
+    // 2. Fallback: Admin pricing endpoint
+    const fallbackRes = await fetch(getApiUrl('/api/admin/pricing'), {
+      headers: getAdminHeaders(),
+    });
+    if (fallbackRes.ok) {
+      const json = await safeParseJson(fallbackRes);
+      if (json && json.success && json.data) return json.data;
+      if (json && json.data) return json.data;
     }
     return null;
   } catch (err) {

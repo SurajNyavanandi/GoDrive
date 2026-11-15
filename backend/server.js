@@ -53,6 +53,15 @@ async function startServer() {
     })
   );
 
+  // Permissions-Policy header for Razorpay Checkout & modern browser security
+  app.use((req, res, next) => {
+    res.setHeader(
+      'Permissions-Policy',
+      'accelerometer=(self "https://checkout.razorpay.com" "https://api.razorpay.com"), gyroscope=(self "https://checkout.razorpay.com" "https://api.razorpay.com"), geolocation=(self)'
+    );
+    next();
+  });
+
   // 2. High-performance gzip response compression with threshold & MIME filter
   app.use(
     compression({
@@ -124,9 +133,9 @@ async function startServer() {
     })
   );
 
-  // 4. Request Body Size Limits (100KB default to prevent memory exhaustion DoS)
-  app.use(express.json({ limit: '100kb' }));
-  app.use(express.urlencoded({ extended: true, limit: '100kb' }));
+  // 4. Request Body Size Limits (10MB limit for driver registration, KYC and avatar uploads)
+  app.use(express.json({ limit: '10mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
   // Sanitize MongoDB operators from request body and query params
   app.use((req, res, next) => {
@@ -202,13 +211,13 @@ async function startServer() {
       }
       next();
     });
-  } else if (isProduction) {
-    // Pure API Web Service mode (Render Web Service without local frontend build)
+  } else if (isProduction || PORT === 5000 || process.env.STANDALONE_API) {
+    // Pure API Web Service mode (or dedicated API backend on port 5000)
     app.get('/', (req, res) => {
       res.json({
         success: true,
         service: 'Mana Drivers API',
-        environment: 'production',
+        environment: env.NODE_ENV,
         health: '/health',
         apiDocs: '/api',
       });

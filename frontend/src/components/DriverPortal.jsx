@@ -452,14 +452,15 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
 
     let finalLicenseUrl = formData.licensePhotoPreview;
     let finalAadhaarUrl = formData.aadhaarPhotoPreview;
-    let finalHeadshotUrl = formData.photoPreview || 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%239CA3AF"%3E%3Cpath d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 4c1.93 0 3.5 1.57 3.5 3.5S13.93 13 12 13s-3.5-1.57-3.5-3.5S10.07 6 12 6zm0 14c-2.03 0-3.8-.85-5.05-2.2.06-1.68 3.37-2.6 5.05-2.6s4.99.92 5.05 2.6c-1.25 1.35-3.02 2.2-5.05 2.2z"/%3E%3C/svg%E2%80%9D';
+    let finalHeadshotUrl = formData.photoPreview || 'https://res.cloudinary.com/demo/image/upload/sample.jpg';
 
-    try {
-      if (
-        formData.licensePhoto instanceof File ||
-        formData.aadhaarPhoto instanceof File ||
-        formData.photo instanceof File
-      ) {
+    // Ensure documents upload complete first via /api/drivers/upload-docs
+    if (
+      formData.licensePhoto instanceof File ||
+      formData.aadhaarPhoto instanceof File ||
+      formData.photo instanceof File
+    ) {
+      try {
         const uploadData = new FormData();
         if (formData.licensePhoto instanceof File) {
           uploadData.append('licensePhoto', formData.licensePhoto);
@@ -472,14 +473,24 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
         }
 
         const uploadRes = await uploadDriverDocsApi(uploadData);
-        if (uploadRes.success && uploadRes.urls) {
-          if (uploadRes.urls.licensePhoto) finalLicenseUrl = uploadRes.urls.licensePhoto;
-          if (uploadRes.urls.aadhaarPhoto) finalAadhaarUrl = uploadRes.urls.aadhaarPhoto;
-          if (uploadRes.urls.photo) finalHeadshotUrl = uploadRes.urls.photo;
+        const uploadedUrls = uploadRes?.urls || uploadRes?.data || {};
+
+        if (uploadRes?.success && uploadedUrls) {
+          if (uploadedUrls.licensePhoto) finalLicenseUrl = uploadedUrls.licensePhoto;
+          if (uploadedUrls.aadhaarPhoto) finalAadhaarUrl = uploadedUrls.aadhaarPhoto;
+          if (uploadedUrls.photo) finalHeadshotUrl = uploadedUrls.photo;
+        } else {
+          setRegisterLoading(false);
+          setUploadStatusText('');
+          toast.error(uploadRes?.message || 'Failed to upload verification documents. Please try again.');
+          return;
         }
+      } catch (uploadErr) {
+        setRegisterLoading(false);
+        setUploadStatusText('');
+        toast.error('Network error during document upload. Please try again.');
+        return;
       }
-    } catch {
-      // Fallback
     }
 
     setUploadStatusText('');

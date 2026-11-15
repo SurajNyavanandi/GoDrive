@@ -11,14 +11,19 @@ const rawApiUrl = (
 ).trim();
 
 let baseURL = '/api';
-if (rawApiUrl) {
+if (typeof window !== 'undefined') {
+  const hostname = window.location.hostname;
+  if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '0.0.0.0') {
+    baseURL = '/api';
+  } else if (rawApiUrl) {
+    let cleaned = rawApiUrl;
+    while (cleaned.endsWith('/')) cleaned = cleaned.slice(0, -1);
+    baseURL = cleaned.endsWith('/api') ? cleaned : `${cleaned}/api`;
+  }
+} else if (rawApiUrl) {
   let cleaned = rawApiUrl;
   while (cleaned.endsWith('/')) cleaned = cleaned.slice(0, -1);
-  if (cleaned.endsWith('/api')) {
-    baseURL = cleaned;
-  } else {
-    baseURL = `${cleaned}/api`;
-  }
+  baseURL = cleaned.endsWith('/api') ? cleaned : `${cleaned}/api`;
 }
 
 const api = axios.create({

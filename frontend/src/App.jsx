@@ -10,7 +10,7 @@ import ConversionSuccessView from './components/ConversionSuccessView';
 import ReviewModal from './components/ReviewModal';
 import NotFound from './components/common/NotFound';
 
-import { fetchAdminBookingsApi, createBookingApi, fetchPublicDrivers, fetchPricingSettingsApi } from './utils/api';
+import { createBookingApi, fetchPublicDrivers, fetchPricingSettingsApi } from './utils/api';
 import Footer from './components/Footer';
 
 export default function App() {
@@ -117,21 +117,17 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, [drivers]);
 
-  // Load live dynamic drivers, bookings & pricing settings from backend database on mount
+  // Load live dynamic drivers & public pricing settings from backend database on mount
   useEffect(() => {
     let active = true;
     Promise.all([
       fetchPublicDrivers(),
-      fetchAdminBookingsApi().catch(() => ({ data: [] })),
       fetchPricingSettingsApi().catch(() => null),
     ])
-      .then(([driversData, bookingsRes, pricingData]) => {
+      .then(([driversData, pricingData]) => {
         if (active) {
           if (Array.isArray(driversData)) {
             setDrivers(driversData);
-          }
-          if (bookingsRes && Array.isArray(bookingsRes.data)) {
-            setBookings(bookingsRes.data);
           }
           if (pricingData) {
             setPricingSettings(pricingData);
