@@ -110,10 +110,14 @@ const bookingSchema = new mongoose.Schema(
   }
 );
 
-// Performance compound indexes for customer/driver lookups
+// Performance compound & single indexes for customer/driver lookups & admin dashboard
+bookingSchema.index({ createdAt: -1 });
+bookingSchema.index({ bookingDate: 1 });
 bookingSchema.index({ driverId: 1, customerPhone: 1, createdAt: -1 });
 bookingSchema.index({ customerPhone: 1, createdAt: -1 });
 bookingSchema.index({ driverId: 1, createdAt: -1 });
 bookingSchema.index({ status: 1, createdAt: -1 });
+bookingSchema.index({ driverId: 1, status: 1, createdAt: -1 });
+bookingSchema.index({ status: 1, bookingDate: 1 });
 
 module.exports = mongoose.model('Booking', bookingSchema);

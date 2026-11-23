@@ -254,6 +254,69 @@ test('Admin Management, RBAC & State Transitions', async (t) => {
       assert.equal(res.status, 401);
       assert.equal(res.body.success, false);
     });
+
+    await t2.test('Two-Factor Authentication (2FA) full flow via Resend', async () => {
+      // 1. Initial login triggers OTP generation & dispatch
+      const loginRes = await request(app).post('/api/admin/login').send({
+        email: adminEmail,
+        password: 'SecretAdminPassword123!',
+      });
+      assert.equal(loginRes.status, 200);
+      assert.equal(loginRes.body.data.requireOtp, true);
+      const simulatedOtp = loginRes.body.data.simulatedOtp;
+      assert.ok(simulatedOtp);
+      assert.equal(simulatedOtp.length, 6);
+
+      // 2. Reject invalid OTP
+      const invalidRes = await request(app).post('/api/admin/verify-otp').send({
+        email: adminEmail,
+        otp: '000000',
+      });
+      assert.equal(invalidRes.status, 401);
+      assert.equal(invalidRes.body.success, false);
+
+      // 3. Reject expired OTP
+      const user = await User.findOne({ email: adminEmail }).select('+adminOtp +adminOtpExpire');
+      user.adminOtpExpire = new Date(Date.now() - 1000);
+      await user.save({ validateBeforeSave: false });
+
+      const expiredRes = await request(app).post('/api/admin/verify-otp').send({
+        email: adminEmail,
+        otp: simulatedOtp,
+      });
+      assert.equal(expiredRes.status, 400);
+
+      // 4. Resend OTP
+      const resendRes = await request(app).post('/api/admin/resend-otp').send({
+        email: adminEmail,
+      });
+      assert.equal(resendRes.status, 200);
+      const newOtp = resendRes.body.data.simulatedOtp;
+      assert.ok(newOtp);
+
+      // 5. Successful verification with valid new OTP
+      const verifyRes = await request(app).post('/api/admin/verify-otp').send({
+        email: adminEmail,
+        otp: newOtp,
+      });
+      assert.equal(verifyRes.status, 200);
+      assert.equal(verifyRes.body.success, true);
+      assert.ok(verifyRes.body.data.token);
+
+      // 6. Fast Dashboard Stats (< 100ms)
+      const start = Date.now();
+      const statsRes = await request(app)
+        .get('/api/admin/stats')
+        .set('Authorization', `Bearer ${verifyRes.body.data.token}`);
+      const duration = Date.now() - start;
+
+      assert.equal(statsRes.status, 200);
+      assert.equal(statsRes.body.success, true);
+      assert.ok(typeof statsRes.body.data.totalBookings === 'number');
+      assert.ok(typeof statsRes.body.data.activeDrivers === 'number');
+      assert.ok(typeof statsRes.body.data.totalRevenue === 'number');
+      assert.ok(duration < 250, `Stats endpoint should respond fast, took ${duration}ms`);
+    });
   });
 
   await t.test('404 Handler returns standard error envelope without stack trace', async () => {

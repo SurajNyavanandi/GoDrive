@@ -146,11 +146,13 @@ const driverSchema = new mongoose.Schema(
   }
 );
 
-// Performance compound indexes
+// Performance compound & single indexes for public discovery & admin management
 driverSchema.index({ isApproved: 1, status: 1, rating: -1, trips: -1 });
 driverSchema.index({ isApproved: 1, status: 1 });
 driverSchema.index({ driverType: 1, isApproved: 1 });
 driverSchema.index({ isApproved: 1, location: 1 });
 driverSchema.index({ createdAt: -1 });
+driverSchema.index({ isApproved: 1, createdAt: -1 });
+driverSchema.index({ isApproved: 1, status: 1, createdAt: -1 });
 
 module.exports = mongoose.model('Driver', driverSchema);

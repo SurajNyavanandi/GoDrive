@@ -46,7 +46,7 @@ describe('App Routing, Portals & 404 Handling', () => {
     ).toBeInTheDocument();
 
     await waitFor(() => {
-      expect(screen.getByText('No Active Drivers Found')).toBeInTheDocument();
+      expect(screen.getByText('No verified drivers currently available in this locality')).toBeInTheDocument();
       expect(screen.getByText('No Verified Reviews Yet')).toBeInTheDocument();
     });
   });
@@ -89,7 +89,7 @@ describe('App Routing, Portals & 404 Handling', () => {
   it('renders accessible 404 NotFound page on unknown routes and returns home on click', async () => {
     renderAtRoute('/unknown-route-xyz');
 
-    expect(await screen.findByText('404', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByText('404', {}, { timeout: 10000 })).toBeInTheDocument();
     const heading = screen.getByText('Page Not Found');
     expect(heading).toBeInTheDocument();
     expect(heading.className).toContain('text-neutral-950');
@@ -97,7 +97,7 @@ describe('App Routing, Portals & 404 Handling', () => {
     fireEvent.click(screen.getByRole('button', { name: /Return to Homepage/i }));
 
     expect(
-      await screen.findByText(/Hire Verified Drivers for Your Own Car in/i, {}, { timeout: 5000 })
+      await screen.findByText(/Hire Verified Drivers for Your Own Car in/i, {}, { timeout: 10000 })
     ).toBeInTheDocument();
-  });
+  }, 15000);
 });

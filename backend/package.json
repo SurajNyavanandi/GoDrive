@@ -7,7 +7,7 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "watch": "node --watch server.js",
-    "test": "node --test tests/*.test.js",
+    "test": "node --test --test-concurrency=1 tests/*.test.js",
     "seed": "node scripts/seed.js",
     "lint": "if command -v eslint >/dev/null 2>&1; then eslint .; else node ../frontend/node_modules/.bin/eslint .; fi",
     "build": "echo \"Build complete\" && exit 0"

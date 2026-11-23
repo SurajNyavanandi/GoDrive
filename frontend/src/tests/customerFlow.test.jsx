@@ -110,7 +110,7 @@ describe('Customer View & Booking / Review Flows', () => {
       />
     );
 
-    expect(screen.getByText('No Active Drivers Found')).toBeInTheDocument();
+    expect(screen.getByText('No verified drivers currently available in this locality')).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.getByText('No Verified Reviews Yet')).toBeInTheDocument();
     });

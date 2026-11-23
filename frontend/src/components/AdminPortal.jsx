@@ -40,6 +40,9 @@ import {
   fetchPricingSettingsApi,
   updatePricingSettingsApi,
   adminLoginApi,
+  verifyAdminOtpApi,
+  resendAdminOtpApi,
+  fetchAdminStatsApi,
   requestAdminPasswordSetupApi,
   setAdminPasswordApi,
   logoutApi,
@@ -56,7 +59,7 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
     }
     return false;
   });
-  const [authMode, setAuthMode] = useState('login'); // 'login' | 'setup_request' | 'setup_verify'
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'otp_verify' | 'setup_request' | 'setup_verify'
   const [emailInput, setEmailInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [codeInput, setCodeInput] = useState('');
@@ -68,6 +71,7 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
   const [activeTab, setActiveTab] = useState('all');
   const [drivers, setDrivers] = useState([]);
   const [bookings, setBookings] = useState([]);
+  const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(false);
   const [selectedDocModal, setSelectedDocModal] = useState(null);
 
@@ -125,10 +129,11 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
   const loadAdminData = useCallback(async () => {
     setLoading(true);
     try {
-      const [driversRes, bookingsRes, historyData] = await Promise.all([
+      const [driversRes, bookingsRes, historyData, statsData] = await Promise.all([
         fetchAdminDriversApi(),
         fetchAdminBookingsApi().catch(() => ({ success: false, data: [] })),
         fetchAdminHistoryApi().catch(() => []),
+        fetchAdminStatsApi().catch(() => null),
       ]);
       if (driversRes.success) {
         setDrivers(driversRes.data);
@@ -140,6 +145,9 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
       }
       if (Array.isArray(historyData)) {
         setHistoryList(historyData);
+      }
+      if (statsData) {
+        setStats(statsData);
       }
     } catch {
       toast.error('Failed to connect to backend admin API');
@@ -520,8 +528,15 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
         email: emailInput.trim(),
         password: passwordInput,
       });
-      if (res.success && res.data?.token) {
+      if (res.success && (res.data?.requireOtp || res.requireOtp)) {
+        toast.info(res.data?.message || res.message || 'Verification code dispatched to your Gmail');
+        setAuthMode('otp_verify');
+        if (res.data?.simulatedOtp) {
+          setCodeInput(res.data.simulatedOtp);
+        }
+      } else if (res.success && res.data?.token) {
         localStorage.setItem('mana_admin_token', res.data.token);
+        localStorage.setItem('vt_auth_token', res.data.token);
         setAdminAuthed(true);
         toast.success('Signed in successfully');
       } else {
@@ -529,6 +544,56 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
       }
     } catch {
       toast.error('Network error during sign in');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e) => {
+    e.preventDefault();
+    if (!codeInput || codeInput.trim().length !== 6) {
+      toast.error('Please enter the 6-digit OTP sent to your Gmail');
+      return;
+    }
+    setAuthLoading(true);
+    try {
+      const res = await verifyAdminOtpApi({
+        email: emailInput.trim(),
+        otp: codeInput.trim(),
+      });
+      if (res.success && res.data?.token) {
+        localStorage.setItem('mana_admin_token', res.data.token);
+        localStorage.setItem('vt_auth_token', res.data.token);
+        setAdminAuthed(true);
+        toast.success('Admin 2FA Verified! Welcome to Dashboard.');
+      } else {
+        toast.error(res.message || 'Invalid or expired verification code');
+      }
+    } catch {
+      toast.error('Network error during OTP verification');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (!emailInput) {
+      toast.error('Email address required');
+      return;
+    }
+    setAuthLoading(true);
+    try {
+      const res = await resendAdminOtpApi(emailInput.trim());
+      if (res.success) {
+        toast.success(res.message || 'New verification code sent to your Gmail');
+        if (res.data?.simulatedOtp) {
+          setCodeInput(res.data.simulatedOtp);
+        }
+      } else {
+        toast.error(res.message || 'Failed to resend code');
+      }
+    } catch {
+      toast.error('Network error resending verification code');
     } finally {
       setAuthLoading(false);
     }
@@ -601,11 +666,17 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
 
           <div className="space-y-1">
             <h2 className="text-2xl font-bold text-neutral-950 font-sans tracking-tight">
-              {authMode === 'login' ? 'Sign In' : 'Account Verification'}
+              {authMode === 'login'
+                ? 'Sign In'
+                : authMode === 'otp_verify'
+                ? 'Two-Factor Verification'
+                : 'Account Verification'}
             </h2>
             <p className="text-xs text-neutral-500 leading-relaxed">
               {authMode === 'login'
                 ? 'Enter your email and password to continue'
+                : authMode === 'otp_verify'
+                ? `Enter the 6-digit code sent to ${emailInput}`
                 : authMode === 'setup_request'
                 ? 'Enter your email to receive a verification code'
                 : 'Enter the verification code and set your password'}
@@ -678,6 +749,72 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
                   className="text-xs text-neutral-400 hover:text-neutral-700 pt-1 cursor-pointer"
                 >
                   ← Return to Home
+                </button>
+              </div>
+            </form>
+          )}
+
+          {authMode === 'otp_verify' && (
+            <form onSubmit={handleVerifyOtp} className="space-y-4 pt-2 text-left">
+              <div className="bg-amber-50/80 border border-amber-200/80 rounded-2xl p-4 text-center space-y-1">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-900">
+                  <ShieldCheck className="w-4 h-4 text-amber-600" /> Secure 2FA via Resend
+                </span>
+                <p className="text-xs text-amber-800 leading-relaxed">
+                  We dispatched a 6-digit verification code to <span className="font-semibold text-neutral-900">{emailInput}</span>.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-neutral-700 mb-1.5">
+                  Enter 6-Digit OTP
+                </label>
+                <input
+                  type="text"
+                  maxLength={6}
+                  placeholder="• • • • • •"
+                  value={codeInput}
+                  onChange={(e) => setCodeInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  className="w-full tracking-[8px] text-center py-3 bg-neutral-50 border border-neutral-300 rounded-xl text-xl font-bold font-mono text-neutral-950 focus:outline-none focus:ring-2 focus:ring-neutral-900"
+                  required
+                  autoFocus
+                />
+                <p className="text-[11px] text-neutral-400 mt-1 text-center">Valid for 10 minutes (Max 5 attempts)</p>
+              </div>
+
+              <button
+                type="submit"
+                disabled={authLoading || codeInput.length !== 6}
+                className="w-full py-3 bg-[#FF5500] hover:bg-[#e04b00] disabled:bg-neutral-300 text-white text-xs font-bold uppercase tracking-wider rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer mt-2"
+              >
+                {authLoading ? (
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                ) : (
+                  <>
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>Verify & Access Dashboard</span>
+                  </>
+                )}
+              </button>
+
+              <div className="pt-2 flex flex-col gap-2 text-center">
+                <button
+                  type="button"
+                  onClick={handleResendOtp}
+                  disabled={authLoading}
+                  className="text-xs text-[#FF5500] hover:underline font-semibold cursor-pointer"
+                >
+                  Didn't receive code? Resend to Gmail
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('login');
+                    setCodeInput('');
+                  }}
+                  className="text-xs text-neutral-400 hover:text-neutral-700 cursor-pointer"
+                >
+                  ← Back to Sign In
                 </button>
               </div>
             </form>
@@ -874,61 +1011,63 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
       </div>
 
       {/* Overview Stat Cards with Highlighting */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <div
           onClick={() => setActiveTab('all')}
-          className="bg-white p-5 rounded-2xl border border-neutral-200 shadow-xs cursor-pointer hover:border-neutral-400 transition-all"
+          className="bg-white p-4 sm:p-5 rounded-2xl border border-neutral-200 shadow-xs cursor-pointer hover:border-neutral-400 transition-all"
         >
-          <div className="text-xs font-semibold text-neutral-600 mb-1">
-            All Drivers
-          </div>
-          <div className="text-3xl font-bold tracking-tight text-neutral-950 font-sans">{drivers.length}</div>
-          <div className="text-xs text-neutral-400 mt-1">Total in roster</div>
+          <div className="text-xs font-semibold text-neutral-600 mb-1">Total Drivers</div>
+          <div className="text-2xl sm:text-3xl font-bold tracking-tight text-neutral-950 font-sans">{stats?.totalDrivers ?? drivers.length}</div>
+          <div className="text-[11px] text-neutral-400 mt-1">In Database</div>
         </div>
 
         <div
           onClick={() => setActiveTab('trial')}
-          className="bg-white p-5 rounded-2xl border border-emerald-200 bg-emerald-50/30 shadow-xs cursor-pointer hover:border-emerald-400 transition-all"
+          className="bg-white p-4 sm:p-5 rounded-2xl border border-emerald-200 bg-emerald-50/30 shadow-xs cursor-pointer hover:border-emerald-400 transition-all"
         >
           <div className="text-xs font-semibold text-emerald-700 mb-1 flex items-center justify-between">
-            <span>Free Trial Active</span>
+            <span>Free Trial</span>
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
           </div>
-          <div className="text-3xl font-bold tracking-tight text-emerald-950 font-sans">{trialDrivers.length}</div>
-          <div className="text-xs text-emerald-600 font-medium mt-1">3-Month Trial</div>
+          <div className="text-2xl sm:text-3xl font-bold tracking-tight text-emerald-950 font-sans">{trialDrivers.length}</div>
+          <div className="text-[11px] text-emerald-600 font-medium mt-1">3-Month Trial</div>
         </div>
 
         <div
           onClick={() => setActiveTab('paid')}
-          className="bg-white p-5 rounded-2xl border border-indigo-200 bg-indigo-50/30 shadow-xs cursor-pointer hover:border-indigo-400 transition-all"
+          className="bg-white p-4 sm:p-5 rounded-2xl border border-indigo-200 bg-indigo-50/30 shadow-xs cursor-pointer hover:border-indigo-400 transition-all"
         >
-          <div className="text-xs font-semibold text-indigo-700 mb-1">
-            Paid Plan Active
-          </div>
-          <div className="text-3xl font-bold tracking-tight text-indigo-950 font-sans">{paidDrivers.length}</div>
-          <div className="text-xs text-indigo-600 font-medium mt-1">₹49 & ₹99 Plans</div>
-        </div>
-
-        <div
-          onClick={() => setActiveTab('expired')}
-          className="bg-white p-5 rounded-2xl border border-red-200 bg-red-50/30 shadow-xs cursor-pointer hover:border-red-400 transition-all"
-        >
-          <div className="text-xs font-semibold text-red-600 mb-1">
-            Expired Listing
-          </div>
-          <div className="text-3xl font-bold tracking-tight text-red-950 font-sans">{expiredDrivers.length}</div>
-          <div className="text-xs text-red-600 font-medium mt-1">Overdue</div>
+          <div className="text-xs font-semibold text-indigo-700 mb-1">Paid Plans</div>
+          <div className="text-2xl sm:text-3xl font-bold tracking-tight text-indigo-950 font-sans">{paidDrivers.length}</div>
+          <div className="text-[11px] text-indigo-600 font-medium mt-1">₹49 & ₹99 Plans</div>
         </div>
 
         <div
           onClick={() => setActiveTab('pending')}
-          className="bg-white p-5 rounded-2xl border border-amber-200 bg-amber-50/30 shadow-xs cursor-pointer hover:border-amber-400 transition-all"
+          className="bg-white p-4 sm:p-5 rounded-2xl border border-amber-200 bg-amber-50/30 shadow-xs cursor-pointer hover:border-amber-400 transition-all"
         >
-          <div className="text-xs font-semibold text-amber-700 mb-1">
-            Pending KYC
+          <div className="text-xs font-semibold text-amber-700 mb-1">Pending KYC</div>
+          <div className="text-2xl sm:text-3xl font-bold tracking-tight text-amber-950 font-sans">{stats?.pendingDrivers ?? pendingDrivers.length}</div>
+          <div className="text-[11px] text-amber-600 font-medium mt-1">Needs Approval</div>
+        </div>
+
+        <div
+          onClick={() => setActiveTab('bookings')}
+          className="bg-white p-4 sm:p-5 rounded-2xl border border-blue-200 bg-blue-50/30 shadow-xs cursor-pointer hover:border-blue-400 transition-all"
+        >
+          <div className="text-xs font-semibold text-blue-700 mb-1">Bookings</div>
+          <div className="text-2xl sm:text-3xl font-bold tracking-tight text-blue-950 font-sans">{stats?.totalBookings ?? bookings.length}</div>
+          <div className="text-[11px] text-blue-600 font-medium mt-1">Total Trips</div>
+        </div>
+
+        <div
+          className="bg-white p-4 sm:p-5 rounded-2xl border border-neutral-200 shadow-xs"
+        >
+          <div className="text-xs font-semibold text-neutral-600 mb-1">Gross Fare Vol</div>
+          <div className="text-xl sm:text-2xl font-bold tracking-tight text-neutral-950 font-sans truncate">
+            ₹{(stats?.totalRevenue ?? bookings.reduce((sum, b) => sum + (Number(b.totalCost) || 0), 0)).toLocaleString('en-IN')}
           </div>
-          <div className="text-3xl font-bold tracking-tight text-amber-950 font-sans">{pendingDrivers.length}</div>
-          <div className="text-xs text-amber-600 font-medium mt-1">Needs Approval</div>
+          <div className="text-[11px] text-emerald-600 font-medium mt-1">0% Commission</div>
         </div>
       </div>
 
@@ -1066,7 +1205,24 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
             </p>
           </div>
 
-          {displayedDrivers.length === 0 ? (
+          {loading ? (
+            <div className="p-6 space-y-4">
+              {[1, 2, 3, 4, 5].map((i) => (
+                <div key={i} className="flex items-center justify-between p-4 bg-neutral-50/80 rounded-2xl animate-pulse">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-neutral-200" />
+                    <div className="space-y-1.5">
+                      <div className="w-32 h-4 bg-neutral-200 rounded-md" />
+                      <div className="w-24 h-3 bg-neutral-200 rounded-md" />
+                    </div>
+                  </div>
+                  <div className="w-24 h-4 bg-neutral-200 rounded-md hidden sm:block" />
+                  <div className="w-20 h-6 bg-neutral-200 rounded-full" />
+                  <div className="w-16 h-8 bg-neutral-200 rounded-xl" />
+                </div>
+              ))}
+            </div>
+          ) : displayedDrivers.length === 0 ? (
             <div className="p-12 text-center space-y-3">
               <UserCheck className="w-12 h-12 text-neutral-300 mx-auto" />
               <h3 className="text-base font-bold text-neutral-800">No Drivers Found in This Filter</h3>

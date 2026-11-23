@@ -44,6 +44,28 @@ const userSchema = new mongoose.Schema(
       type: Date,
       select: false,
     },
+    adminOtp: {
+      type: String,
+      select: false,
+    },
+    adminOtpExpire: {
+      type: Date,
+      select: false,
+    },
+    adminOtpAttempts: {
+      type: Number,
+      default: 0,
+      select: false,
+    },
+    adminOtpResends: {
+      type: Number,
+      default: 0,
+      select: false,
+    },
+    adminOtpFirstSentAt: {
+      type: Date,
+      select: false,
+    },
   },
   {
     timestamps: true,

@@ -36,7 +36,7 @@ const sendOtp = async ({
 }) => {
   const cleanMobile = String(mobile).replace(/[^0-9]/g, '');
 
-  if (!authKey || authKey.startsWith('xxx') || authKey === 'your_msg91_auth_key') {
+  if (!authKey || authKey.startsWith('xxx') || authKey.startsWith('dummy') || authKey === 'your_msg91_auth_key') {
     // Generate secure random OTP if not explicitly passed
     const generatedOtp = otp || (isProd ? generateSecureOtp() : '1234');
     sandboxOtpStore.set(cleanMobile, {
@@ -92,7 +92,7 @@ const sendOtp = async ({
 const retryOtp = async ({ mobile, retryType = 'text' }) => {
   const cleanMobile = String(mobile).replace(/[^0-9]/g, '');
 
-  if (!authKey || authKey.startsWith('xxx') || authKey === 'your_msg91_auth_key') {
+  if (!authKey || authKey.startsWith('xxx') || authKey.startsWith('dummy') || authKey === 'your_msg91_auth_key') {
     const newOtp = isProd ? generateSecureOtp() : '1234';
     sandboxOtpStore.set(cleanMobile, {
       otp: newOtp,
@@ -132,7 +132,7 @@ const verifyOtp = async ({ mobile, otp }) => {
   const cleanMobile = String(mobile).replace(/[^0-9]/g, '');
   const cleanOtp = String(otp).trim();
 
-  if (!authKey || authKey.startsWith('xxx') || authKey === 'your_msg91_auth_key') {
+  if (!authKey || authKey.startsWith('xxx') || authKey.startsWith('dummy') || authKey === 'your_msg91_auth_key') {
     const record = sandboxOtpStore.get(cleanMobile);
 
     if (!record) {

@@ -135,7 +135,7 @@ async function startServer() {
       // Malformed origin falls through to strict allowlist
     }
 
-    const allowAll = (env.CLIENT_URL || '').includes('*') || allowedOrigins.includes('*') || !isProduction;
+    const allowAll = !env.isTest && ((env.CLIENT_URL || '').includes('*') || allowedOrigins.includes('*') || !isProduction);
 
     if (
       allowAll ||

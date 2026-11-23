@@ -14,12 +14,16 @@ const {
   idParamSchema,
   adminRestoreSchema,
   adminLoginSchema,
+  adminVerifyOtpSchema,
+  adminResendOtpSchema,
   adminRequestPasswordSetupSchema,
   adminSetPasswordSchema,
 } = require('../validators');
 
 // Public Admin Authentication Endpoints (rate limited)
 router.post('/login', authLimiter, validate(adminLoginSchema, 'body'), adminController.adminLoginHandler);
+router.post('/verify-otp', authLimiter, validate(adminVerifyOtpSchema, 'body'), adminController.verifyAdminOtpHandler);
+router.post('/resend-otp', authLimiter, validate(adminResendOtpSchema, 'body'), adminController.resendAdminOtpHandler);
 router.post('/request-password-setup', authLimiter, validate(adminRequestPasswordSetupSchema, 'body'), adminController.requestPasswordSetupHandler);
 router.post('/set-password', authLimiter, validate(adminSetPasswordSchema, 'body'), adminController.setPasswordHandler);
 
@@ -28,6 +32,8 @@ router.get('/pricing', adminController.getPricingHandler);
 
 // Enforce server-side Admin Authentication for all protected admin routes
 router.use(protectAdmin);
+
+router.get('/stats', adminController.getAdminStatsHandler);
 
 router.get('/drivers', validate(paginationQuerySchema, 'query'), adminController.getAdminDriversHandler);
 router.post('/drivers', validate(driverRegisterSchema, 'body'), adminController.createAdminDriverHandler);

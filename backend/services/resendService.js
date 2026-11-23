@@ -147,11 +147,45 @@ const sendAdminPasswordSetupEmail = async ({ to, code, expiresInMinutes = 15, ap
   return sendEmail({ to, subject, html, text });
 };
 
+/**
+ * Send Admin 2FA Login OTP email
+ */
+const sendAdminOtpEmail = async ({ to, otp, expiresInMinutes = 10, appName = 'Mana Drivers' }) => {
+  const subject = `${otp} is your Admin Portal Verification Code - ${appName}`;
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 540px; margin: 0 auto; padding: 32px 24px; border: 1px solid #e2e8f0; border-radius: 16px; background: #ffffff;">
+      <div style="margin-bottom: 24px; text-align: center;">
+        <span style="display: inline-block; padding: 6px 14px; background: #fff5f0; color: #ff5500; font-weight: 700; font-size: 13px; border-radius: 20px; border: 1px solid #ffe2d4;">
+          🛡️ Admin Two-Factor Security
+        </span>
+      </div>
+      <h2 style="color: #0f172a; font-size: 22px; font-weight: 700; text-align: center; margin: 0 0 12px 0;">Admin Portal Verification</h2>
+      <p style="color: #475569; font-size: 14px; line-height: 1.6; text-align: center; margin: 0 0 24px 0;">
+        A sign-in attempt was initiated for the <strong>Mana Drivers Administration Dashboard</strong>. Enter the following 6-digit verification code to complete authentication:
+      </p>
+      <div style="background: #0f172a; color: #ffffff; letter-spacing: 8px; font-size: 32px; font-weight: 800; text-align: center; padding: 18px; border-radius: 12px; margin: 0 auto 24px auto; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;">
+        ${otp}
+      </div>
+      <p style="color: #64748b; font-size: 13px; text-align: center; margin: 0 0 8px 0;">
+        ⏱️ This code expires in <strong>${expiresInMinutes} minutes</strong>. Max 5 verification attempts allowed.
+      </p>
+      <p style="color: #94a3b8; font-size: 12px; text-align: center; margin: 20px 0 0 0; border-top: 1px solid #f1f5f9; padding-top: 16px;">
+        If you did not attempt to sign in to Mana Drivers, please check your credentials immediately.<br/>
+        © ${new Date().getFullYear()} ${appName}. All rights reserved.
+      </p>
+    </div>
+  `;
+  const text = `Your Admin verification code for ${appName} is: ${otp}. It expires in ${expiresInMinutes} minutes.`;
+
+  return sendEmail({ to, subject, html, text });
+};
+
 module.exports = {
   resendClient,
   sendEmail,
   sendWelcomeEmail,
   sendOtpEmail,
+  sendAdminOtpEmail,
   sendPasswordResetEmail,
   sendAdminPasswordSetupEmail,
 };

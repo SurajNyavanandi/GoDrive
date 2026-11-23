@@ -267,6 +267,19 @@ const adminSetPasswordSchema = z
   })
   .strict();
 
+const adminVerifyOtpSchema = z
+  .object({
+    email: z.string().email('Valid email is required'),
+    otp: z.string().length(6, 'Verification code must be exactly 6 digits'),
+  })
+  .strict();
+
+const adminResendOtpSchema = z
+  .object({
+    email: z.string().email('Valid email is required'),
+  })
+  .strict();
+
 module.exports = {
   authRegisterSchema,
   authLoginSchema,
@@ -293,6 +306,8 @@ module.exports = {
   idParamSchema,
   adminRestoreSchema,
   adminLoginSchema,
+  adminVerifyOtpSchema,
+  adminResendOtpSchema,
   adminRequestPasswordSetupSchema,
   adminSetPasswordSchema,
 };

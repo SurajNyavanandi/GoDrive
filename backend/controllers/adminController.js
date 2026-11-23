@@ -143,8 +143,27 @@ const getAdminBookingsHandler = asyncHandler(async (req, res) => {
 
 const adminLoginHandler = asyncHandler(async (req, res) => {
   const result = await adminService.authenticateAdmin(req.body);
+  if (result.token) {
+    setAuthCookies(res, { token: result.token });
+  }
+  return successResponse(res, result, result.message || 'Authentication successful');
+});
+
+const verifyAdminOtpHandler = asyncHandler(async (req, res) => {
+  const result = await adminService.verifyAdminOtp(req.body);
   setAuthCookies(res, { token: result.token });
-  return successResponse(res, result, 'Authentication successful');
+  return successResponse(res, result, 'Two-factor authentication successful');
+});
+
+const resendAdminOtpHandler = asyncHandler(async (req, res) => {
+  const result = await adminService.resendAdminOtp(req.body);
+  return successResponse(res, result, result.message || 'Verification code resent');
+});
+
+const getAdminStatsHandler = asyncHandler(async (req, res) => {
+  const stats = await adminService.getAdminDashboardStats();
+  res.set('Cache-Control', 'private, no-cache, no-store, must-revalidate');
+  return successResponse(res, stats, 'Dashboard metrics retrieved');
 });
 
 const requestPasswordSetupHandler = asyncHandler(async (req, res) => {
@@ -173,7 +192,10 @@ module.exports = {
   getPricingHandler,
   updatePricingHandler,
   getAdminBookingsHandler,
+  getAdminStatsHandler,
   adminLoginHandler,
+  verifyAdminOtpHandler,
+  resendAdminOtpHandler,
   requestPasswordSetupHandler,
   setPasswordHandler,
 };

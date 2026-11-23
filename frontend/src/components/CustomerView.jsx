@@ -453,20 +453,33 @@ export default function CustomerView({
             </div>
           ) : filteredDrivers.length === 0 ? (
             <div className="bg-[#FAF9F6] rounded-3xl p-12 text-center border border-neutral-200 space-y-4">
-              <div className="w-12 h-12 rounded-2xl bg-white border border-neutral-200 text-neutral-500 flex items-center justify-center mx-auto text-xl shadow-2xs">
-                🚗
+              <div className="w-14 h-14 rounded-2xl bg-white border border-neutral-200 text-neutral-400 flex items-center justify-center mx-auto text-2xl shadow-2xs">
+                🛡️
               </div>
-              <h3 className="text-xl font-bold tracking-tight text-neutral-950 font-sans">No Active Drivers Found</h3>
-              <p className="text-sm text-neutral-600 max-w-md mx-auto leading-relaxed">
-                Drivers register and set duty categories to appear on the homepage roster.
+              <h3 className="text-xl sm:text-2xl font-bold tracking-tight text-neutral-950 font-sans">
+                No verified drivers currently available in this locality
+              </h3>
+              <p className="text-sm text-neutral-600 max-w-lg mx-auto leading-relaxed">
+                All drivers on Mana Drivers are strictly verified through Aadhaar and RTA driving license background checks. Verified drivers will appear here once approved by our verification team.
               </p>
-              <button
-                type="button"
-                onClick={onSwitchToDriver}
-                className="px-6 py-3 bg-neutral-950 text-white rounded-full text-xs sm:text-sm font-semibold tracking-tight hover:bg-neutral-800 transition-all shadow-md cursor-pointer"
-              >
-                Register as a Driver (3 Months Free)
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={onSwitchToDriver}
+                  className="px-6 py-3 bg-[#FF5500] hover:bg-[#e04b00] text-white rounded-full text-xs sm:text-sm font-semibold tracking-tight transition-all shadow-md cursor-pointer"
+                >
+                  Register as a Driver (3 Months Free)
+                </button>
+                {onRetryDrivers && (
+                  <button
+                    type="button"
+                    onClick={onRetryDrivers}
+                    className="px-6 py-3 bg-neutral-950 hover:bg-neutral-800 text-white rounded-full text-xs sm:text-sm font-semibold tracking-tight transition-all shadow-md cursor-pointer"
+                  >
+                    Refresh List
+                  </button>
+                )}
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">

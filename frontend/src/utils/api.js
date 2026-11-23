@@ -319,6 +319,17 @@ export async function fetchAdminBookingsApi() {
   }
 }
 
+export async function fetchAdminStatsApi() {
+  try {
+    const res = await api.get('/admin/stats');
+    if (res.data?.success && res.data.data) return res.data.data;
+    return null;
+  } catch (err) {
+    logger.warn('Failed to fetch admin stats:', err?.message);
+    return null;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // ADMIN AUTHENTICATION
 // ---------------------------------------------------------------------------
@@ -329,6 +340,26 @@ export async function adminLoginApi({ email, password }) {
   } catch (err) {
     logger.error('Admin login error:', err?.message);
     return formatApiError(err, 'Admin login failed.');
+  }
+}
+
+export async function verifyAdminOtpApi({ email, otp }) {
+  try {
+    const res = await api.post('/admin/verify-otp', { email, otp });
+    return res.data;
+  } catch (err) {
+    logger.error('Admin OTP verification error:', err?.message);
+    return formatApiError(err, 'OTP verification failed.');
+  }
+}
+
+export async function resendAdminOtpApi(email) {
+  try {
+    const res = await api.post('/admin/resend-otp', { email });
+    return res.data;
+  } catch (err) {
+    logger.error('Admin OTP resend error:', err?.message);
+    return formatApiError(err, 'Failed to resend OTP.');
   }
 }
 
