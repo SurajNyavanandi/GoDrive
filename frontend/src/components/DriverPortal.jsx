@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import {
   UserPlus,
   Clock,
@@ -22,6 +22,8 @@ import {
   MessageSquare,
   FileCheck,
   AlertCircle,
+  Crop,
+  RefreshCw,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { HYDERABAD_LOCALITIES } from '../utils/constants';
@@ -47,8 +49,10 @@ import {
   validateExperience,
   validateName,
 } from '../utils/helpers';
-import { validatePhotoFile, compressPhoto } from '../utils/imageCompressor';
+import { validatePhotoFile } from '../utils/imageCompressor';
 import { openLocationInGoogleMaps, shareLocationOnWhatsApp } from '../utils/locationHelper';
+
+const DocumentCropper = lazy(() => import('./common/DocumentCropper'));
 
 export default function DriverPortal({ onBackToHome, pricingSettings }) {
   // Mode: 'login' | 'register' | 'dashboard'
@@ -120,6 +124,12 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
   // Field validation and duplicate server error states
   const [fieldErrors, setFieldErrors] = useState({});
 
+  // Document cropping & local OCR/QR auto-extraction state
+  const [cropSession, setCropSession] = useState(null);
+  const [scanningDocField, setScanningDocField] = useState(null);
+  const [ocrNotices, setOcrNotices] = useState({});
+  const manualEditsRef = useRef({ name: false, licenseNo: false, aadhaarNo: false });
+
   // Assigned Bookings & Delivery / Site Locations for Logged-In Driver
   const [driverBookings, setDriverBookings] = useState([]);
 
@@ -156,19 +166,11 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
     };
   }, [loggedInDriver]);
 
-  // Handle Photo File Uploads (License, Aadhaar, Headshot) with 5 MB Limit & Compression
-  const handleFileUpload = async (e, field) => {
+  // Handle Photo File Selection -> Opens interactive Cropper & triggers OCR/QR extraction for KYC docs
+  const handleFileUpload = (e, field) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const labelName =
-      field === 'licensePhoto'
-        ? 'Driving License'
-        : field === 'aadhaarPhoto'
-        ? 'Aadhaar Card'
-        : 'Profile Headshot';
-
-    // 1. Validate file size up to 5 MB and valid image MIME type
     const validation = validatePhotoFile(file, 5);
     if (!validation.valid) {
       toast.error(validation.error);
@@ -176,45 +178,146 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
       return;
     }
 
-    toast.loading(`Analyzing & compressing ${labelName} (${validation.sizeMB})...`, { id: 'photo-proc' });
+    const reader = new FileReader();
+    reader.onload = () => {
+      setCropSession({
+        field,
+        imageSrc: reader.result,
+        rawImageSrc: reader.result,
+        fileName: file.name,
+        originalSizeBytes: file.size,
+      });
+    };
+    reader.onerror = () => {
+      toast.error('Unable to read the selected image file.');
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const openRecropModal = (field, previewUrl, fileName) => {
+    if (!previewUrl) return;
+    setCropSession({
+      field,
+      imageSrc: previewUrl,
+      fileName: fileName || `${field}.jpg`,
+      originalSizeBytes: 0,
+    });
+  };
+
+  const handleCropConfirm = async (result) => {
+    const currentSession = cropSession;
+    setCropSession(null);
+    if (!currentSession) return;
+
+    const { field } = currentSession;
+    const labelName =
+      field === 'licensePhoto'
+        ? 'Driving License'
+        : field === 'aadhaarPhoto'
+        ? 'Aadhaar Card'
+        : 'Profile Headshot';
+
+    setPhotoSizes((prev) => ({
+      ...prev,
+      [field]: {
+        originalSizeMB: result.originalSizeMB,
+        compressedSizeMB: result.compressedSizeMB,
+        wasCompressed: result.wasCompressed,
+      },
+    }));
+
+    if (field === 'editPhoto') {
+      setEditForm((prev) => ({
+        ...prev,
+        photo: result.dataUrl,
+        photoFile: result.file,
+      }));
+      toast.success(`${labelName} cropped and attached!`);
+      return;
+    }
+
+    setFieldErrors((prev) => ({ ...prev, [field]: null }));
+    setFormData((prev) => ({
+      ...prev,
+      [field]: result.file,
+      [`${field}Preview`]: result.dataUrl,
+    }));
+
+    if (field !== 'licensePhoto' && field !== 'aadhaarPhoto') {
+      toast.success(`${labelName} cropped and ready (${result.compressedSizeMB})!`);
+      return;
+    }
+
+    // Lazily load OCR/QR engine only when scanning Aadhaar Card or Driving License
+    setScanningDocField(field);
+    setOcrNotices((prev) => ({
+      ...prev,
+      [field]: { type: 'info', text: `Scanning ${labelName} details locally...` },
+    }));
 
     try {
-      const result = await compressPhoto(file);
-      toast.dismiss('photo-proc');
+      const { scanKycDocumentLocally } = await import('../utils/documentOcrScanner');
+      const extracted = await scanKycDocumentLocally(result.canvas || result.file, field);
+      const filledFields = [];
 
-      setPhotoSizes((prev) => ({
+      setFormData((prev) => {
+        const next = { ...prev };
+
+        if (
+          field === 'licensePhoto' &&
+          extracted.licenseNo &&
+          (!manualEditsRef.current.licenseNo || !String(prev.licenseNo || '').trim())
+        ) {
+          next.licenseNo = extracted.licenseNo;
+          filledFields.push(`License: ${extracted.licenseNo}`);
+        }
+
+        if (
+          field === 'aadhaarPhoto' &&
+          extracted.aadhaarNo &&
+          (!manualEditsRef.current.aadhaarNo || !String(prev.aadhaarNo || '').trim())
+        ) {
+          next.aadhaarNo = extracted.aadhaarNo;
+          filledFields.push(`Aadhaar: ${extracted.aadhaarNo}`);
+        }
+
+        if (
+          extracted.name &&
+          (!manualEditsRef.current.name || !String(prev.name || '').trim())
+        ) {
+          next.name = extracted.name;
+          filledFields.push(`Name: ${extracted.name}`);
+        }
+
+        return next;
+      });
+
+      if (filledFields.length > 0) {
+        const msg = `Extracted ${filledFields.join(' · ')} — please verify`;
+        setOcrNotices((prev) => ({
+          ...prev,
+          [field]: { type: 'success', text: msg },
+        }));
+        toast.success(msg);
+      } else {
+        const fallbackMsg = extracted.qrDetected
+          ? 'QR detected, but text could not be clearly parsed — please enter details manually.'
+          : 'Could not read document clearly (glare/blur) — please enter or verify details manually.';
+        setOcrNotices((prev) => ({
+          ...prev,
+          [field]: { type: 'warn', text: fallbackMsg },
+        }));
+        toast.info(fallbackMsg);
+      }
+    } catch {
+      const errMsg = 'Document attached! Auto-scan unavailable — please enter details manually.';
+      setOcrNotices((prev) => ({
         ...prev,
-        [field]: {
-          originalSizeMB: result.originalSizeMB,
-          compressedSizeMB: result.compressedSizeMB,
-          wasCompressed: result.wasCompressed,
-        },
+        [field]: { type: 'warn', text: errMsg },
       }));
-
-      if (field === 'editPhoto') {
-        setEditForm((prev) => ({
-          ...prev,
-          photo: result.dataUrl,
-          photoFile: result.file,
-        }));
-      } else {
-        setFormData((prev) => ({
-          ...prev,
-          [field]: result.file,
-          [`${field}Preview`]: result.dataUrl,
-        }));
-      }
-
-      if (result.wasCompressed) {
-        toast.success(
-          `${labelName} attached! (${result.originalSizeMB} optimized to ${result.compressedSizeMB})`
-        );
-      } else {
-        toast.success(`${labelName} attached! (${result.originalSizeMB})`);
-      }
-    } catch (err) {
-      toast.dismiss('photo-proc');
-      toast.error(`Error processing ${labelName}: ${err.message || 'Please try another photo'}`);
+    } finally {
+      setScanningDocField(null);
     }
   };
 
@@ -1329,10 +1432,23 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
                     placeholder="e.g. Full Name"
                     maxLength={60}
                     value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value.slice(0, 60) })}
-                    className="w-full px-4 py-3 bg-neutral-50 border border-neutral-200 rounded-2xl text-sm font-semibold text-neutral-950 focus:outline-none focus:ring-2 focus:ring-neutral-900"
+                    onChange={(e) => {
+                      const val = e.target.value.slice(0, 60);
+                      manualEditsRef.current.name = Boolean(val.trim());
+                      setFieldErrors((prev) => ({ ...prev, name: null }));
+                      setFormData({ ...formData, name: val });
+                    }}
+                    className={`w-full px-4 py-3 bg-neutral-50 border rounded-2xl text-sm font-semibold text-neutral-950 focus:outline-none focus:ring-2 focus:ring-neutral-900 ${
+                      fieldErrors.name ? 'border-red-500 bg-red-50/30' : 'border-neutral-200'
+                    }`}
                     required
                   />
+                  {fieldErrors.name && (
+                    <p className="mt-1.5 text-xs text-red-600 font-semibold flex items-center gap-1">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{fieldErrors.name}</span>
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -1424,12 +1540,23 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
                   </label>
 
                   {formData.photoPreview && (
-                    <div className="w-14 h-14 rounded-2xl overflow-hidden border border-neutral-300 shrink-0 bg-neutral-100">
-                      <img
-                        src={formData.photoPreview}
-                        alt="Profile Headshot Preview"
-                        className="w-full h-full object-cover"
-                      />
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="w-14 h-14 rounded-2xl overflow-hidden border border-neutral-300 bg-neutral-100">
+                        <img
+                          src={formData.photoPreview}
+                          alt="Profile Headshot Preview"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openRecropModal('photo', formData.photoPreview, 'headshot.jpg')}
+                        className="px-2.5 py-1.5 bg-neutral-900 hover:bg-neutral-800 text-white rounded-xl text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                        title="Crop or rotate headshot"
+                      >
+                        <Crop className="w-3 h-3" />
+                        <span>Crop</span>
+                      </button>
                     </div>
                   )}
                 </div>
@@ -1469,10 +1596,12 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
                       maxLength={18}
                       value={formData.licenseNo}
                       onChange={(e) => {
+                        const formatted = formatDrivingLicenseInput(e.target.value);
+                        manualEditsRef.current.licenseNo = Boolean(formatted.trim());
                         setFieldErrors((prev) => ({ ...prev, licenseNo: null }));
                         setFormData({
                           ...formData,
-                          licenseNo: formatDrivingLicenseInput(e.target.value),
+                          licenseNo: formatted,
                         });
                       }}
                       className={`w-full px-3 py-2.5 bg-white border rounded-xl text-xs font-mono font-bold text-neutral-950 ${
@@ -1492,11 +1621,11 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
                         <span className="block text-[11px] font-semibold text-neutral-600">
                           Upload Driving License Photo *
                         </span>
-                        <span className="text-[10px] font-mono text-neutral-400">Max: 5 MB</span>
+                        <span className="text-[10px] font-mono text-neutral-400">Auto-extracts details</span>
                       </div>
                       <label className="flex items-center justify-center gap-2 px-3 py-2 bg-white border border-dashed border-neutral-300 hover:border-neutral-900 rounded-xl cursor-pointer text-xs font-medium text-neutral-700 transition-colors">
                         <Upload className="w-4 h-4 text-neutral-500" />
-                        <span>{formData.licensePhoto ? 'Change Photo' : 'Choose License Photo (Max 5 MB)'}</span>
+                        <span>{formData.licensePhoto ? 'Change & Re-Scan Photo' : 'Choose License Photo (Max 5 MB)'}</span>
                         <input
                           type="file"
                           accept="image/jpeg,image/png,image/webp,image/jpg"
@@ -1504,7 +1633,32 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
                           className="hidden"
                         />
                       </label>
+                      {fieldErrors.licensePhoto && (
+                        <p className="mt-1 text-xs text-red-600 font-semibold flex items-center gap-1">
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>{fieldErrors.licensePhoto}</span>
+                        </p>
+                      )}
                     </div>
+
+                    {scanningDocField === 'licensePhoto' && (
+                      <div className="flex items-center gap-2 text-[11px] font-medium text-blue-800 bg-blue-50 px-2.5 py-1.5 rounded-xl border border-blue-200">
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        <span>Scanning Driving License locally...</span>
+                      </div>
+                    )}
+
+                    {scanningDocField !== 'licensePhoto' && ocrNotices.licensePhoto && (
+                      <div
+                        className={`text-[11px] px-2.5 py-1.5 rounded-xl border ${
+                          ocrNotices.licensePhoto.type === 'success'
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                        }`}
+                      >
+                        {ocrNotices.licensePhoto.text}
+                      </div>
+                    )}
 
                     {photoSizes.licensePhoto && (
                       <div className="flex items-center gap-1.5 text-[11px] font-mono text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-xl border border-emerald-200">
@@ -1520,12 +1674,20 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
                     )}
 
                     {formData.licensePhotoPreview && (
-                      <div className="mt-2 rounded-xl overflow-hidden border border-neutral-200 h-24 bg-neutral-100">
+                      <div className="mt-2 relative rounded-xl overflow-hidden border border-neutral-200 h-24 bg-neutral-100">
                         <img
                           src={formData.licensePhotoPreview}
                           alt="License Preview"
                           className="h-full w-full object-cover"
                         />
+                        <button
+                          type="button"
+                          onClick={() => openRecropModal('licensePhoto', formData.licensePhotoPreview, 'license.jpg')}
+                          className="absolute bottom-1.5 right-1.5 px-2.5 py-1 bg-neutral-950/85 hover:bg-neutral-950 text-white rounded-lg text-[10px] font-semibold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Crop className="w-3 h-3" />
+                          <span>Crop / Rotate</span>
+                        </button>
                       </div>
                     )}
                   </div>
@@ -1541,8 +1703,10 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
                       maxLength={14}
                       value={formData.aadhaarNo}
                       onChange={(e) => {
+                        const formatted = formatAadhaarInput(e.target.value);
+                        manualEditsRef.current.aadhaarNo = Boolean(formatted.trim());
                         setFieldErrors((prev) => ({ ...prev, aadhaarNo: null }));
-                        setFormData({ ...formData, aadhaarNo: formatAadhaarInput(e.target.value) });
+                        setFormData({ ...formData, aadhaarNo: formatted });
                       }}
                       className={`w-full px-3 py-2.5 bg-white border rounded-xl text-xs font-mono font-bold text-neutral-950 ${
                         fieldErrors.aadhaarNo ? 'border-red-500 bg-red-50/30' : 'border-neutral-300'
@@ -1561,11 +1725,11 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
                         <span className="block text-[11px] font-semibold text-neutral-600">
                           Upload Aadhaar Card Photo *
                         </span>
-                        <span className="text-[10px] font-mono text-neutral-400">Max: 5 MB</span>
+                        <span className="text-[10px] font-mono text-neutral-400">QR + OCR auto-fill</span>
                       </div>
                       <label className="flex items-center justify-center gap-2 px-3 py-2 bg-white border border-dashed border-neutral-300 hover:border-neutral-900 rounded-xl cursor-pointer text-xs font-medium text-neutral-700 transition-colors">
                         <Upload className="w-4 h-4 text-neutral-500" />
-                        <span>{formData.aadhaarPhoto ? 'Change Photo' : 'Choose Aadhaar Photo (Max 5 MB)'}</span>
+                        <span>{formData.aadhaarPhoto ? 'Change & Re-Scan Photo' : 'Choose Aadhaar Photo (Max 5 MB)'}</span>
                         <input
                           type="file"
                           accept="image/jpeg,image/png,image/webp,image/jpg"
@@ -1573,7 +1737,32 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
                           className="hidden"
                         />
                       </label>
+                      {fieldErrors.aadhaarPhoto && (
+                        <p className="mt-1 text-xs text-red-600 font-semibold flex items-center gap-1">
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>{fieldErrors.aadhaarPhoto}</span>
+                        </p>
+                      )}
                     </div>
+
+                    {scanningDocField === 'aadhaarPhoto' && (
+                      <div className="flex items-center gap-2 text-[11px] font-medium text-blue-800 bg-blue-50 px-2.5 py-1.5 rounded-xl border border-blue-200">
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        <span>Scanning Aadhaar QR &amp; OCR locally...</span>
+                      </div>
+                    )}
+
+                    {scanningDocField !== 'aadhaarPhoto' && ocrNotices.aadhaarPhoto && (
+                      <div
+                        className={`text-[11px] px-2.5 py-1.5 rounded-xl border ${
+                          ocrNotices.aadhaarPhoto.type === 'success'
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                        }`}
+                      >
+                        {ocrNotices.aadhaarPhoto.text}
+                      </div>
+                    )}
 
                     {photoSizes.aadhaarPhoto && (
                       <div className="flex items-center gap-1.5 text-[11px] font-mono text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-xl border border-emerald-200">
@@ -1589,12 +1778,20 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
                     )}
 
                     {formData.aadhaarPhotoPreview && (
-                      <div className="mt-2 rounded-xl overflow-hidden border border-neutral-200 h-24 bg-neutral-100">
+                      <div className="mt-2 relative rounded-xl overflow-hidden border border-neutral-200 h-24 bg-neutral-100">
                         <img
                           src={formData.aadhaarPhotoPreview}
                           alt="Aadhaar Preview"
                           className="h-full w-full object-cover"
                         />
+                        <button
+                          type="button"
+                          onClick={() => openRecropModal('aadhaarPhoto', formData.aadhaarPhotoPreview, 'aadhaar.jpg')}
+                          className="absolute bottom-1.5 right-1.5 px-2.5 py-1 bg-neutral-950/85 hover:bg-neutral-950 text-white rounded-lg text-[10px] font-semibold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Crop className="w-3 h-3" />
+                          <span>Crop / Rotate</span>
+                        </button>
                       </div>
                     )}
                   </div>
@@ -2031,6 +2228,21 @@ export default function DriverPortal({ onBackToHome, pricingSettings }) {
             )}
           </div>
         </div>
+      )}
+
+      {/* INTERACTIVE CANVAS DOCUMENT CROPPER & ROTATION MODAL */}
+      {cropSession && (
+        <Suspense fallback={null}>
+          <DocumentCropper
+            isOpen={true}
+            imageSrc={cropSession.imageSrc}
+            fileName={cropSession.fileName}
+            originalSizeBytes={cropSession.originalSizeBytes}
+            documentType={cropSession.field}
+            onCancel={() => setCropSession(null)}
+            onConfirm={handleCropConfirm}
+          />
+        </Suspense>
       )}
     </div>
   );

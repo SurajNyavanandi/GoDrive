@@ -12,7 +12,16 @@ const apiKey = env.RESEND_API_KEY;
 const defaultFromEmail = env.RESEND_FROM_EMAIL || 'support@manadrivers.com';
 
 // Initialize Resend SDK instance if valid API key is present
-const resendClient = apiKey && !apiKey.startsWith('re_xxx') && Resend ? new Resend(apiKey) : null;
+// A real key looks like re_<22+ alphanumeric chars>; dummy/placeholder keys are excluded
+const isValidResendKey = Boolean(
+  apiKey &&
+  Resend &&
+  apiKey.startsWith('re_') &&
+  !apiKey.startsWith('re_xxx') &&
+  !apiKey.startsWith('re_dummy') &&
+  apiKey.length > 15
+);
+const resendClient = isValidResendKey ? new Resend(apiKey) : null;
 
 /**
  * Send a general email via Resend
@@ -26,7 +35,7 @@ const resendClient = apiKey && !apiKey.startsWith('re_xxx') && Resend ? new Rese
 const sendEmail = async ({ to, subject, html, text, from = defaultFromEmail }) => {
   const recipients = Array.isArray(to) ? to : [to];
 
-  if (!resendClient) {
+  if (!resendClient || (env.isTest && process.env.RESEND_TEST_LIVE !== 'true')) {
     logger.info(`[Resend Service - Sandbox Simulation] To: ${recipients.map((r) => r.replace(/(?<=.{2}).(?=[^@]*?@)/g, '*')).join(', ')} | Subject: ${subject}`);
 
     return {

@@ -19,7 +19,11 @@ const isConfigured = Boolean(
   apiKey &&
   apiSecret &&
   !cloudName.startsWith('xxx') &&
-  !apiKey.startsWith('xxx')
+  !cloudName.startsWith('dummy') &&
+  !apiKey.startsWith('xxx') &&
+  !apiKey.startsWith('dummy') &&
+  cloudName.length > 3 &&
+  apiKey.length > 5
 );
 
 if (isConfigured && cloudinary) {

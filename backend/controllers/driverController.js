@@ -73,7 +73,7 @@ const getPublicDriversHandler = asyncHandler(async (req, res) => {
     search,
   });
 
-  res.set('Cache-Control', 'public, max-age=60');
+  res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
   return paginatedResponse(res, result.data, result.total, result.page, result.limit);
 });
 
@@ -204,7 +204,7 @@ const getReviewsHandler = asyncHandler(async (req, res) => {
   const limit = Math.min(PAGINATION.MAX_LIMIT, Math.max(1, parseInt(req.query.limit, 10) || PAGINATION.DEFAULT_LIMIT));
   const result = await reviewService.getReviewsPaged(req.query.driverId, page, limit);
 
-  res.set('Cache-Control', 'public, max-age=60');
+  res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
   return paginatedResponse(res, result.data, result.total, result.page, result.limit);
 });
 

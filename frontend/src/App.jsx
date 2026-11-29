@@ -1,13 +1,14 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, lazy, Suspense } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Toaster, toast } from 'sonner';
 import Header from './components/Header';
 import Footer from './components/Footer';
-import BookingModal from './components/BookingModal';
-import MyBookingsSheet from './components/MyBookingsSheet';
-import ReviewModal from './components/ReviewModal';
 import AppRoutes from './routes/AppRoutes';
 import { createBookingApi, fetchPublicDrivers, fetchPricingSettingsApi } from './utils/api';
+
+const BookingModal = lazy(() => import('./components/BookingModal'));
+const MyBookingsSheet = lazy(() => import('./components/MyBookingsSheet'));
+const ReviewModal = lazy(() => import('./components/ReviewModal'));
 
 const KNOWN_CUSTOMER_PATHS = new Set([
   '/',
@@ -94,10 +95,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    let active = true;
-    Promise.all([fetchPublicDrivers(), fetchPricingSettingsApi().catch(() => null)])
+    const controller = new AbortController();
+    Promise.all([
+      fetchPublicDrivers({ signal: controller.signal }),
+      fetchPricingSettingsApi({ signal: controller.signal }).catch(() => null),
+    ])
       .then(([driversData, pricingData]) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         if (Array.isArray(driversData)) {
           setDrivers(driversData);
         }
@@ -106,20 +110,19 @@ export default function App() {
         }
       })
       .catch((err) => {
-        if (active) {
-          const msg = err?.message || 'Unable to load available drivers right now.';
-          setDriversError(msg);
-          toast.error(msg);
-        }
+        if (controller.signal.aborted || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return;
+        const msg = err?.message || 'Unable to load available drivers right now.';
+        setDriversError(msg);
+        toast.error(msg);
       })
       .finally(() => {
-        if (active) {
+        if (!controller.signal.aborted) {
           setDriversLoading(false);
         }
       });
 
     return () => {
-      active = false;
+      controller.abort();
     };
   }, []);
 
@@ -339,29 +342,41 @@ export default function App() {
         onNavigateSection={handleNavigateSection}
       />
 
-      <BookingModal
-        driver={activeBookingDriver}
-        isOpen={Boolean(activeBookingDriver)}
-        onClose={handleCloseBooking}
-        onBookingConfirmed={handleBookingConfirmed}
-        pricingSettings={pricingSettings}
-      />
+      {Boolean(activeBookingDriver) && (
+        <Suspense fallback={null}>
+          <BookingModal
+            driver={activeBookingDriver}
+            isOpen={true}
+            onClose={handleCloseBooking}
+            onBookingConfirmed={handleBookingConfirmed}
+            pricingSettings={pricingSettings}
+          />
+        </Suspense>
+      )}
 
-      <ReviewModal
-        isOpen={isReviewRouteOpen}
-        onClose={() => navigate('/')}
-        drivers={drivers}
-        onReviewSubmitted={() => {
-          toast.success('Your driver review was submitted successfully!');
-        }}
-      />
+      {isReviewRouteOpen && (
+        <Suspense fallback={null}>
+          <ReviewModal
+            isOpen={true}
+            onClose={() => navigate('/')}
+            drivers={drivers}
+            onReviewSubmitted={() => {
+              toast.success('Your driver review was submitted successfully!');
+            }}
+          />
+        </Suspense>
+      )}
 
-      <MyBookingsSheet
-        isOpen={isBookingsSheetOpen}
-        onClose={() => setIsBookingsSheetOpen(false)}
-        bookings={bookings}
-        onCancelBooking={handleCancelBooking}
-      />
+      {isBookingsSheetOpen && (
+        <Suspense fallback={null}>
+          <MyBookingsSheet
+            isOpen={true}
+            onClose={() => setIsBookingsSheetOpen(false)}
+            bookings={bookings}
+            onCancelBooking={handleCancelBooking}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

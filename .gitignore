@@ -1,0 +1,16 @@
+# Dependencies & Build Outputs
+node_modules/
+dist/
+
+# Environment Secrets
+.env
+.env.local
+.env.*.local
+
+# Private Interview Preparation Docs (kept local only)
+readme/
+
+# Logs & OS artifacts
+*.log
+.DS_Store
+Thumbs.db

@@ -7,6 +7,7 @@ try {
 const crypto = require('crypto');
 const logger = require('../utils/logger');
 const env = require('../config/env');
+const { safeEqual } = require('../utils/securityHelpers');
 
 const keyId = env.RAZORPAY_KEY_ID;
 const keySecret = env.RAZORPAY_KEY_SECRET;
@@ -126,7 +127,7 @@ const verifyPaymentSignature = ({ orderId, paymentId, signature }) => {
       .update(body.toString())
       .digest('hex');
 
-    const isValid = expectedSignature === signature;
+    const isValid = safeEqual(expectedSignature, signature);
 
     return {
       isValid,
@@ -163,7 +164,7 @@ const verifyWebhookSignature = ({ rawBody, signature, secret = env.RAZORPAY_WEBH
       .digest('hex');
 
     return {
-      isValid: expectedSignature === signature,
+      isValid: safeEqual(expectedSignature, signature),
     };
   } catch {
     return { isValid: false };

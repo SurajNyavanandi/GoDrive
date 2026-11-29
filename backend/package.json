@@ -26,6 +26,7 @@
   "type": "commonjs",
   "dependencies": {
     "bcryptjs": "^3.0.3",
+    "cloudinary": "^2.11.0",
     "compression": "^1.8.2",
     "cors": "^2.8.6",
     "dotenv": "^18.0.1",
@@ -36,6 +37,7 @@
     "mongoose": "^9.12.1",
     "multer": "^2.5.0",
     "pino": "^9.6.0",
+    "resend": "^6.41.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

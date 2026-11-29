@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useMemo, useEffect, useCallback, memo } from 'react';
 import {
   Search,
   MapPin,
@@ -22,6 +22,196 @@ import SearchableSelect from './common/SearchableSelect';
 import HowToUseSection from './HowToUseSection';
 import WhyManaDriversSection from './WhyManaDriversSection';
 import ReviewModal from './ReviewModal';
+
+const DriverCard = memo(function DriverCard({
+  driver,
+  monthly4hMin,
+  monthly12hMax,
+  cityBaseFare,
+  cityBaseHours,
+  onReview,
+  onBook,
+}) {
+  const isCombined = driver.driverType === 'combined';
+  const isPermanent = driver.driverType === 'permanent';
+  const isFeatured = driver.subscriptionPlan === 'featured';
+
+  return (
+    <div
+      className={`bg-[#FAF9F6] rounded-3xl p-6 border ${
+        isFeatured ? 'border-amber-400 ring-2 ring-amber-400/20 bg-amber-50/20' : 'border-neutral-200/90'
+      } hover:border-neutral-400 hover:shadow-xl transition-all duration-300 flex flex-col justify-between space-y-6 group relative overflow-hidden`}
+    >
+      {isFeatured && (
+        <div className="absolute top-0 right-0 bg-linear-to-l from-amber-500 to-amber-600 text-neutral-950 px-3.5 py-1 rounded-bl-2xl text-[10px] font-bold tracking-wide flex items-center gap-1 shadow-2xs">
+          <Sparkles className="w-3 h-3 text-neutral-950" />
+          Featured
+        </div>
+      )}
+
+      <div className="space-y-4">
+        <div className="flex items-start gap-4">
+          <div className="relative shrink-0">
+            {driver.photo ? (
+              <img
+                src={driver.photo}
+                alt={driver.name}
+                loading="lazy"
+                decoding="async"
+                className="w-16 h-16 rounded-2xl object-cover bg-white border border-neutral-200/90 shadow-2xs"
+              />
+            ) : (
+              <div className="w-16 h-16 rounded-2xl bg-neutral-900 text-white font-bold text-lg flex items-center justify-center border border-neutral-200/90 shadow-2xs">
+                {(driver.name || 'DR').slice(0, 2).toUpperCase()}
+              </div>
+            )}
+            <span
+              className={`absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full border-2 border-white ${
+                driver.status === 'Available' ? 'bg-emerald-500' : 'bg-neutral-400'
+              }`}
+              title={driver.status}
+            />
+          </div>
+
+          <div className="flex-1 min-w-0 pt-0.5">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h3 className="text-lg sm:text-xl font-bold tracking-tight text-neutral-950 font-sans truncate">
+                {driver.name}
+              </h3>
+              <span className="p-0.5 bg-emerald-100 text-emerald-700 rounded-full shrink-0" title="Verified Driver">
+                <Check className="w-3 h-3 stroke-3" />
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1 mt-1 text-xs font-semibold text-amber-500">
+              <span>⭐⭐⭐⭐⭐</span>
+              <span className="text-neutral-900 ml-1 font-bold">{driver.rating ?? 5.0}</span>
+              <span className="text-neutral-500 font-normal">({driver.trips ?? 0} trips)</span>
+            </div>
+
+            <p className="text-xs sm:text-sm text-neutral-600 mt-1 flex items-center gap-1 truncate font-normal">
+              <MapPin className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+              <span className="truncate">{driver.location}</span>
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 text-xs text-neutral-700">
+          <span className="px-2.5 py-0.5 rounded-md bg-white text-neutral-800 text-[11px] font-medium border border-neutral-200">
+            {driver.experience} Yrs Exp
+          </span>
+          <span className="text-neutral-300">·</span>
+          <span className="text-neutral-600 text-[11px] font-normal truncate">{driver.languages}</span>
+        </div>
+
+        <p className="text-sm text-neutral-600 leading-relaxed line-clamp-2 font-normal">
+          {driver.bio}
+        </p>
+      </div>
+
+      <div className="pt-4 border-t border-neutral-200/80 flex items-center justify-between gap-3">
+        <div>
+          <span className="text-xs font-semibold text-emerald-700 block">
+            {isCombined
+              ? 'Hourly & Monthly'
+              : isPermanent
+              ? 'Monthly Driver'
+              : 'Standard Duty Rate'}
+          </span>
+          <div className="text-base sm:text-lg font-bold tracking-tight text-neutral-950 font-sans">
+            {isCombined
+              ? 'Hourly & Monthly Duties'
+              : isPermanent
+              ? `₹${Math.round(monthly4hMin / 1000)}k – ₹${Math.round(monthly12hMax / 1000)}k / mo (Negotiable)`
+              : `₹${cityBaseFare} / ${cityBaseHours}h (Standard Rate)`}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onReview(driver)}
+            className="px-3 py-2 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 rounded-full text-xs font-semibold tracking-tight transition-all cursor-pointer"
+            title="Write OTP-verified review"
+          >
+            Review
+          </button>
+          <button
+            type="button"
+            onClick={() => onBook(driver)}
+            className="px-4 py-2 bg-neutral-950 hover:bg-neutral-800 text-white rounded-full text-xs sm:text-sm font-semibold tracking-tight transition-all shadow-xs cursor-pointer"
+          >
+            Book Driver
+          </button>
+          <button
+            type="button"
+            onClick={() => onBook(driver)}
+            className="w-9 h-9 rounded-full border border-neutral-200 hover:border-neutral-900 flex items-center justify-center text-neutral-900 transition-all shrink-0 bg-white cursor-pointer"
+            title="Contact"
+          >
+            <ArrowUpRight className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+});
+
+const ReviewMarqueeCard = memo(function ReviewMarqueeCard({ rev, ariaHidden = false }) {
+  const displayInitials =
+    rev.initials ||
+    (rev.author || 'CU')
+      .trim()
+      .split(' ')
+      .map((w) => w[0])
+      .slice(0, 2)
+      .join('')
+      .toUpperCase();
+  const displayDate =
+    rev.date ||
+    (rev.createdAt
+      ? new Date(rev.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+      : 'Verified Trip');
+
+  return (
+    <div
+      aria-hidden={ariaHidden || undefined}
+      className="w-[320px] sm:w-95 shrink-0 p-6 sm:p-7 bg-white rounded-3xl border border-neutral-200/90 shadow-2xs hover:shadow-lg hover:border-neutral-400 transition-all flex flex-col justify-between space-y-4"
+    >
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-0.5 text-amber-500 text-xs">
+            <span>{'★'.repeat(rev.rating || 5)}</span>
+          </div>
+          <span className="text-xs font-medium text-neutral-400">
+            {displayDate}
+          </span>
+        </div>
+        <h3 className="font-sans font-bold text-base sm:text-lg text-neutral-950 tracking-tight leading-snug">
+          “{rev.title}”
+        </h3>
+        <p className="text-sm text-neutral-600 leading-relaxed font-normal">
+          “{rev.quote}”
+        </p>
+      </div>
+
+      <div className="pt-4 border-t border-neutral-100 flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-xl bg-neutral-950 text-white font-bold text-xs flex items-center justify-center font-sans shrink-0 shadow-2xs">
+            {displayInitials}
+          </div>
+          <div>
+            <h4 className="font-bold tracking-tight text-neutral-950 text-xs sm:text-sm font-sans">{rev.author}</h4>
+            <p className="text-xs text-neutral-500 font-normal">{rev.carAndArea || 'Hyderabad · Car Owner'}</p>
+          </div>
+        </div>
+        <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-medium">
+          {rev.tripType || 'Verified Trip'}
+        </span>
+      </div>
+    </div>
+  );
+});
 
 const HYDERABAD_ALL_LOCALITIES = HYDERABAD_LOCALITIES;
 
@@ -69,26 +259,25 @@ export default function CustomerView({
   }, []);
 
   useEffect(() => {
-    let mounted = true;
-    fetchReviewsApi()
+    const controller = new AbortController();
+    fetchReviewsApi(undefined, { signal: controller.signal })
       .then((data) => {
-        if (mounted) {
+        if (!controller.signal.aborted) {
           setReviewsList(Array.isArray(data) ? data : []);
           setReviewsError('');
         }
       })
       .catch((err) => {
-        if (mounted) {
-          setReviewsError(err?.message || 'Unable to load verified reviews from server.');
-        }
+        if (controller.signal.aborted || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return;
+        setReviewsError(err?.message || 'Unable to load verified reviews from server.');
       })
       .finally(() => {
-        if (mounted) {
+        if (!controller.signal.aborted) {
           setReviewsLoading(false);
         }
       });
     return () => {
-      mounted = false;
+      controller.abort();
     };
   }, []);
   // Sync selectedDriverType based on initialService
@@ -139,9 +328,23 @@ export default function CustomerView({
       });
   }, [drivers, selectedDriverType, selectedLocality, onlyAvailable, searchQuery]);
 
-  const handleInitiateDriverAction = (driver) => {
-    onOpenBooking(driver);
-  };
+  const handleInitiateDriverAction = useCallback(
+    (driver) => {
+      onOpenBooking(driver);
+    },
+    [onOpenBooking]
+  );
+
+  const handleOpenDriverReview = useCallback((driver) => {
+    setReviewModalDriver(driver);
+    setIsReviewModalOpen(true);
+  }, []);
+
+  const averageRating = useMemo(() => {
+    if (!reviewsList.length) return null;
+    const total = reviewsList.reduce((sum, r) => sum + (Number(r.rating) || 5), 0);
+    return (total / reviewsList.length).toFixed(1);
+  }, [reviewsList]);
 
   const faqs = [
     {
@@ -194,6 +397,8 @@ export default function CustomerView({
           <img
             src="https://res.cloudinary.com/dfr0zghtc/image/upload/v1793333461/Business_Driver_Through_the_City_bpfr8c.png"
             alt="Verified private driver driving car in Hyderabad"
+            fetchPriority="high"
+            decoding="async"
             className="w-full h-full object-cover object-right lg:object-center opacity-70 scale-100"
           />
           {/* Edge Fading Gradients for Smooth Text Overlay on Left */}
@@ -483,134 +688,18 @@ export default function CustomerView({
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filteredDrivers.map((driver) => {
-                const isCombined = driver.driverType === 'combined';
-                const isPermanent = driver.driverType === 'permanent';
-                const isFeatured = driver.subscriptionPlan === 'featured';
-
-                return (
-                  <div
-                    key={driver.id}
-                    className={`bg-[#FAF9F6] rounded-3xl p-6 border ${
-                      isFeatured ? 'border-amber-400 ring-2 ring-amber-400/20 bg-amber-50/20' : 'border-neutral-200/90'
-                    } hover:border-neutral-400 hover:shadow-xl transition-all duration-300 flex flex-col justify-between space-y-6 group relative overflow-hidden`}
-                  >
-                    {isFeatured && (
-                      <div className="absolute top-0 right-0 bg-linear-to-l from-amber-500 to-amber-600 text-neutral-950 px-3.5 py-1 rounded-bl-2xl text-[10px] font-bold tracking-wide flex items-center gap-1 shadow-2xs">
-                        <Sparkles className="w-3 h-3 text-neutral-950" />
-                        Featured
-                      </div>
-                    )}
-
-                    <div className="space-y-4">
-                      <div className="flex items-start gap-4">
-                        <div className="relative shrink-0">
-                          {driver.photo ? (
-                            <img
-                              src={driver.photo}
-                              alt={driver.name}
-                              className="w-16 h-16 rounded-2xl object-cover bg-white border border-neutral-200/90 shadow-2xs"
-                            />
-                          ) : (
-                            <div className="w-16 h-16 rounded-2xl bg-neutral-900 text-white font-bold text-lg flex items-center justify-center border border-neutral-200/90 shadow-2xs">
-                              {(driver.name || 'DR').slice(0, 2).toUpperCase()}
-                            </div>
-                          )}
-                          <span
-                            className={`absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full border-2 border-white ${
-                              driver.status === 'Available' ? 'bg-emerald-500' : 'bg-neutral-400'
-                            }`}
-                            title={driver.status}
-                          />
-                        </div>
-
-                        <div className="flex-1 min-w-0 pt-0.5">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <h3 className="text-lg sm:text-xl font-bold tracking-tight text-neutral-950 font-sans truncate">
-                              {driver.name}
-                            </h3>
-                            <span className="p-0.5 bg-emerald-100 text-emerald-700 rounded-full shrink-0" title="Verified Driver">
-                              <Check className="w-3 h-3 stroke-3" />
-                            </span>
-                          </div>
-
-                          {/* Rating & Trips */}
-                          <div className="flex items-center gap-1 mt-1 text-xs font-semibold text-amber-500">
-                            <span>⭐⭐⭐⭐⭐</span>
-                            <span className="text-neutral-900 ml-1 font-bold">{driver.rating ?? 5.0}</span>
-                            <span className="text-neutral-500 font-normal">({driver.trips ?? 0} trips)</span>
-                          </div>
-
-                          <p className="text-xs sm:text-sm text-neutral-600 mt-1 flex items-center gap-1 truncate font-normal">
-                            <MapPin className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
-                            <span className="truncate">{driver.location}</span>
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 text-xs text-neutral-700">
-                        <span className="px-2.5 py-0.5 rounded-md bg-white text-neutral-800 text-[11px] font-medium border border-neutral-200">
-                          {driver.experience} Yrs Exp
-                        </span>
-                        <span className="text-neutral-300">·</span>
-                        <span className="text-neutral-600 text-[11px] font-normal truncate">{driver.languages}</span>
-                      </div>
-
-                      <p className="text-sm text-neutral-600 leading-relaxed line-clamp-2 font-normal">
-                        {driver.bio}
-                      </p>
-                    </div>
-
-                    <div className="pt-4 border-t border-neutral-200/80 flex items-center justify-between gap-3">
-                      <div>
-                        <span className="text-xs font-semibold text-emerald-700 block">
-                          {isCombined
-                            ? 'Hourly & Monthly'
-                            : isPermanent
-                            ? 'Monthly Driver'
-                            : 'Standard Duty Rate'}
-                        </span>
-                        <div className="text-base sm:text-lg font-bold tracking-tight text-neutral-950 font-sans">
-                          {isCombined
-                            ? 'Hourly & Monthly Duties'
-                            : isPermanent
-                            ? `₹${Math.round(monthly4hMin / 1000)}k – ₹${Math.round(monthly12hMax / 1000)}k / mo (Negotiable)`
-                            : `₹${cityBaseFare} / ${cityBaseHours}h (Standard Rate)`}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setReviewModalDriver(driver);
-                            setIsReviewModalOpen(true);
-                          }}
-                          className="px-3 py-2 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 rounded-full text-xs font-semibold tracking-tight transition-all cursor-pointer"
-                          title="Write OTP-verified review"
-                        >
-                          Review
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleInitiateDriverAction(driver)}
-                          className="px-4 py-2 bg-neutral-950 hover:bg-neutral-800 text-white rounded-full text-xs sm:text-sm font-semibold tracking-tight transition-all shadow-xs cursor-pointer"
-                        >
-                          Book Driver
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleInitiateDriverAction(driver)}
-                          className="w-9 h-9 rounded-full border border-neutral-200 hover:border-neutral-900 flex items-center justify-center text-neutral-900 transition-all shrink-0 bg-white cursor-pointer"
-                          title="Contact"
-                        >
-                          <ArrowUpRight className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+              {filteredDrivers.map((driver) => (
+                <DriverCard
+                  key={driver.id}
+                  driver={driver}
+                  monthly4hMin={monthly4hMin}
+                  monthly12hMax={monthly12hMax}
+                  cityBaseFare={cityBaseFare}
+                  cityBaseHours={cityBaseHours}
+                  onReview={handleOpenDriverReview}
+                  onBook={handleInitiateDriverAction}
+                />
+              ))}
             </div>
           )}
         </div>
@@ -684,6 +773,8 @@ export default function CustomerView({
               <img
                 src="https://res.cloudinary.com/dfr0zghtc/image/upload/v1793249726/referencedriverstandingnearcar_gaxe08.jpg"
                 alt="Hourly Driver Service"
+                loading="lazy"
+                decoding="async"
                 className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 opacity-80"
               />
               <div className="absolute inset-0 bg-linear-to-t from-black/90 via-black/40 to-transparent" />
@@ -787,12 +878,7 @@ export default function CustomerView({
               <div className="bg-[#FAF9F6] rounded-3xl p-5 border border-neutral-200/80 space-y-2">
                 <Star className="w-6 h-6 text-amber-500 fill-amber-500" />
                 <h4 className="text-base font-bold tracking-tight text-neutral-950 font-sans">
-                  {reviewsList.length > 0
-                    ? `${(
-                        reviewsList.reduce((sum, r) => sum + (Number(r.rating) || 5), 0) /
-                        reviewsList.length
-                      ).toFixed(1)}/5 Rating`
-                    : 'OTP Verified Reviews'}
+                  {averageRating ? `${averageRating}/5 Rating` : 'OTP Verified Reviews'}
                 </h4>
                 <p className="text-sm text-neutral-600 leading-relaxed font-normal">
                   Rated by verified car owners across Hyderabad.
@@ -810,6 +896,8 @@ export default function CustomerView({
               <img
                 src="/assets/aistudio/pexels-introspectivedsgn-9195126_1f82dc4d.jpg"
                 alt="Dedicated Monthly Driver"
+                loading="lazy"
+                decoding="async"
                 className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 opacity-80"
               />
               <div className="absolute inset-0 bg-linear-to-t from-black/90 via-black/40 to-transparent" />
@@ -995,118 +1083,15 @@ export default function CustomerView({
           <div className="w-full overflow-hidden mask-gradient-x py-2">
             <div className="animate-marquee-reviews gap-6">
               {/* First Set of Backend Review Cards */}
-              {reviewsList.map((rev, idx) => {
-                const displayInitials =
-                  rev.initials ||
-                  (rev.author || 'CU')
-                    .trim()
-                    .split(' ')
-                    .map((w) => w[0])
-                    .slice(0, 2)
-                    .join('')
-                    .toUpperCase();
-                const displayDate =
-                  rev.date ||
-                  (rev.createdAt
-                    ? new Date(rev.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
-                    : 'Verified Trip');
-                return (
-                  <div
-                    key={`rev-a-${rev.id || rev._id || idx}`}
-                    className="w-[320px] sm:w-95 shrink-0 p-6 sm:p-7 bg-white rounded-3xl border border-neutral-200/90 shadow-2xs hover:shadow-lg hover:border-neutral-400 transition-all flex flex-col justify-between space-y-4"
-                  >
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-0.5 text-amber-500 text-xs">
-                          <span>{'★'.repeat(rev.rating || 5)}</span>
-                        </div>
-                        <span className="text-xs font-medium text-neutral-400">
-                          {displayDate}
-                        </span>
-                      </div>
-                      <h3 className="font-sans font-bold text-base sm:text-lg text-neutral-950 tracking-tight leading-snug">
-                        “{rev.title}”
-                      </h3>
-                      <p className="text-sm text-neutral-600 leading-relaxed font-normal">
-                        “{rev.quote}”
-                      </p>
-                    </div>
-
-                    <div className="pt-4 border-t border-neutral-100 flex items-center justify-between">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-xl bg-neutral-950 text-white font-bold text-xs flex items-center justify-center font-sans shrink-0 shadow-2xs">
-                          {displayInitials}
-                        </div>
-                        <div>
-                          <h4 className="font-bold tracking-tight text-neutral-950 text-xs sm:text-sm font-sans">{rev.author}</h4>
-                          <p className="text-xs text-neutral-500 font-normal">{rev.carAndArea || 'Hyderabad · Car Owner'}</p>
-                        </div>
-                      </div>
-                      <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-medium">
-                        {rev.tripType || 'Verified Trip'}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
+              {reviewsList.map((rev, idx) => (
+                <ReviewMarqueeCard key={`rev-a-${rev.id || rev._id || idx}`} rev={rev} />
+              ))}
 
               {/* Duplicated Set of Backend Review Cards for Seamless Infinite Loop */}
               {reviewsList.length > 1 &&
-                reviewsList.map((rev, idx) => {
-                  const displayInitials =
-                    rev.initials ||
-                    (rev.author || 'CU')
-                      .trim()
-                      .split(' ')
-                      .map((w) => w[0])
-                      .slice(0, 2)
-                      .join('')
-                      .toUpperCase();
-                  const displayDate =
-                    rev.date ||
-                    (rev.createdAt
-                      ? new Date(rev.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
-                      : 'Verified Trip');
-                  return (
-                    <div
-                      key={`rev-b-${rev.id || rev._id || idx}`}
-                      aria-hidden="true"
-                      className="w-[320px] sm:w-95 shrink-0 p-6 sm:p-7 bg-white rounded-3xl border border-neutral-200/90 shadow-2xs hover:shadow-lg hover:border-neutral-400 transition-all flex flex-col justify-between space-y-4"
-                    >
-                      <div className="space-y-3">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-0.5 text-amber-500 text-xs">
-                            <span>{'★'.repeat(rev.rating || 5)}</span>
-                          </div>
-                          <span className="text-xs font-medium text-neutral-400">
-                            {displayDate}
-                          </span>
-                        </div>
-                        <h3 className="font-sans font-bold text-base sm:text-lg text-neutral-950 tracking-tight leading-snug">
-                          “{rev.title}”
-                        </h3>
-                        <p className="text-sm text-neutral-600 leading-relaxed font-normal">
-                          “{rev.quote}”
-                        </p>
-                      </div>
-
-                      <div className="pt-4 border-t border-neutral-100 flex items-center justify-between">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-8 h-8 rounded-xl bg-neutral-950 text-white font-bold text-xs flex items-center justify-center font-sans shrink-0 shadow-2xs">
-                            {displayInitials}
-                          </div>
-                          <div>
-                            <h4 className="font-bold tracking-tight text-neutral-950 text-xs sm:text-sm font-sans">{rev.author}</h4>
-                            <p className="text-xs text-neutral-500 font-normal">{rev.carAndArea || 'Hyderabad · Car Owner'}</p>
-                          </div>
-                        </div>
-                        <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-medium">
-                          {rev.tripType || 'Verified Trip'}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
+                reviewsList.map((rev, idx) => (
+                  <ReviewMarqueeCard key={`rev-b-${rev.id || rev._id || idx}`} rev={rev} ariaHidden />
+                ))}
             </div>
           </div>
         )}

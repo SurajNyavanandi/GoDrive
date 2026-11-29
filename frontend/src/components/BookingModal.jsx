@@ -201,19 +201,20 @@ export default function BookingModal({ driver, isOpen, onClose, onBookingConfirm
   }, [dutyCategory, cityHours, isNightDuty, nightHours, outstationDays, isInterstate, monthlyHoursPerDay, pricingSettings]);
 
   useEffect(() => {
-    let mounted = true;
-    if (driver?.id) {
-      fetchReviewsApi(driver.id)
-        .then((revs) => {
-          if (mounted && Array.isArray(revs)) {
-            setDriverReviews(revs);
-          }
-        })
-        .catch(() => {
-          if (mounted) setDriverReviews([]);
-        });
-    }
-    return () => { mounted = false; };
+    if (!driver?.id) return undefined;
+    const controller = new AbortController();
+    fetchReviewsApi(driver.id, { signal: controller.signal })
+      .then((revs) => {
+        if (!controller.signal.aborted && Array.isArray(revs)) {
+          setDriverReviews(revs);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setDriverReviews([]);
+      });
+    return () => {
+      controller.abort();
+    };
   }, [driver?.id]);
 
   if (!isOpen || !driver) return null;
@@ -386,6 +387,8 @@ Please confirm your availability!`;
               <img
                 src={driver.photo}
                 alt={driver.name}
+                loading="lazy"
+                decoding="async"
                 className="w-14 h-14 rounded-full object-cover border-2 border-white shadow-xs shrink-0"
               />
             ) : (

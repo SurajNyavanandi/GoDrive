@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { generateNumericOtp } = require('../utils/securityHelpers');
 
 const driverSchema = new mongoose.Schema(
   {
@@ -113,7 +114,7 @@ const driverSchema = new mongoose.Schema(
     },
     reviewOtp: {
       type: String,
-      default: () => String(Math.floor(1000 + Math.random() * 9000)),
+      default: () => generateNumericOtp(4),
       select: false,
     },
     listingStatus: {
@@ -125,6 +126,14 @@ const driverSchema = new mongoose.Schema(
     },
     blockReason: {
       type: String,
+    },
+    workingPreference: {
+      type: String,
+      trim: true,
+    },
+    lockedSubscriptionFee: {
+      type: Number,
+      min: 0,
     },
   },
   {

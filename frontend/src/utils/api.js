@@ -16,14 +16,15 @@ function formatApiError(err, defaultMessage) {
 // ---------------------------------------------------------------------------
 // PUBLIC DRIVERS
 // ---------------------------------------------------------------------------
-export async function fetchPublicDrivers() {
+export async function fetchPublicDrivers(options = {}) {
   try {
-    const res = await api.get('/drivers');
+    const res = await api.get('/drivers', options?.signal ? { signal: options.signal } : undefined);
     if (res.data?.success && Array.isArray(res.data.data)) {
       return res.data.data;
     }
     return [];
   } catch (err) {
+    if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') throw err;
     logger.warn('Failed to fetch public drivers from API:', err?.message);
     throw err;
   }
@@ -264,13 +265,14 @@ export async function fetchAdminHistoryApi() {
   }
 }
 
-export async function fetchPricingSettingsApi() {
+export async function fetchPricingSettingsApi(options = {}) {
   try {
-    const res = await api.get('/pricing');
+    const res = await api.get('/pricing', options?.signal ? { signal: options.signal } : undefined);
     if (res.data?.success && res.data.data) return res.data.data;
     if (res.data?.data) return res.data.data;
     return null;
   } catch (err) {
+    if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') throw err;
     logger.warn('Failed to fetch pricing settings:', err?.message);
     throw err;
   }
@@ -286,13 +288,14 @@ export async function updatePricingSettingsApi(settingsData) {
   }
 }
 
-export async function fetchReviewsApi(driverId) {
+export async function fetchReviewsApi(driverId, options = {}) {
   try {
     const path = driverId ? `/drivers/reviews?driverId=${encodeURIComponent(driverId)}` : '/drivers/reviews';
-    const res = await api.get(path);
+    const res = await api.get(path, options?.signal ? { signal: options.signal } : undefined);
     if (res.data?.success && Array.isArray(res.data.data)) return res.data.data;
     return [];
   } catch (err) {
+    if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') throw err;
     logger.warn('Failed to fetch reviews:', err?.message);
     throw err;
   }

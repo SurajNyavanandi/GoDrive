@@ -4,6 +4,7 @@ const User = require('../models/User');
 const env = require('../config/env');
 const logger = require('../utils/logger');
 const { parseCookies } = require('../utils/cookies');
+const { safeEqual } = require('../utils/securityHelpers');
 
 /**
  * Extracts a JWT token from either the Authorization Bearer header
@@ -53,18 +54,27 @@ const protect = async (req, res, next) => {
       return next();
     }
 
+    if (decoded.role === 'driver') {
+      req.user = {
+        _id: decoded.id,
+        id: decoded.id,
+        driverId: decoded.driverId || decoded.id,
+        phone: decoded.phone,
+        role: 'driver',
+      };
+      return next();
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(decoded.id)) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid or expired token.',
+        code: 'INVALID_TOKEN',
+      });
+    }
+
     const user = await User.findById(decoded.id).select('-password').lean();
     if (!user) {
-      if (decoded.role === 'driver') {
-        req.user = {
-          _id: decoded.id,
-          id: decoded.id,
-          driverId: decoded.id,
-          phone: decoded.phone,
-          role: 'driver',
-        };
-        return next();
-      }
       return res.status(401).json({
         success: false,
         message: 'User account no longer exists.',
@@ -121,13 +131,14 @@ const authorize = (...roles) => {
  * Returns 401 when token/key is missing or invalid, and 403 when authenticated user is not an admin.
  */
 const protectAdmin = async (req, res, next) => {
+  res.set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
   const adminApiKey = (env.ADMIN_API_KEY || '').trim();
   const testAdminKey = 'godrive-super-secret-admin-key-2026';
   const providedKey = String(req.headers['x-admin-key'] || req.headers['x-api-key'] || '').trim();
 
   if (
-    (adminApiKey && providedKey && providedKey === adminApiKey) ||
-    (env.isTest && providedKey && (providedKey === testAdminKey || providedKey === adminApiKey))
+    (adminApiKey && providedKey && safeEqual(providedKey, adminApiKey)) ||
+    (env.isTest && providedKey && (safeEqual(providedKey, testAdminKey) || safeEqual(providedKey, adminApiKey)))
   ) {
     req.user = { id: 'admin_api_user', name: 'Super Admin', role: 'admin' };
     return next();
@@ -136,8 +147,8 @@ const protectAdmin = async (req, res, next) => {
   const token = extractTokenFromRequest(req);
 
   if (
-    (adminApiKey && token && token === adminApiKey) ||
-    (env.isTest && token && (token === testAdminKey || token === adminApiKey))
+    (adminApiKey && token && safeEqual(token, adminApiKey)) ||
+    (env.isTest && token && (safeEqual(token, testAdminKey) || safeEqual(token, adminApiKey)))
   ) {
     req.user = { id: 'admin_api_user', name: 'Super Admin', role: 'admin' };
     return next();

@@ -23,7 +23,16 @@ import {
   LogOut,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { validateIndianMobile, validateAadhaar } from '../utils/helpers';
+import {
+  validateIndianMobile,
+  validateAadhaar,
+  formatAadhaarInput,
+  validateDrivingLicense,
+  formatDrivingLicenseInput,
+  validateName,
+  validateExperience,
+} from '../utils/helpers';
+import { validatePhotoFile, compressPhoto } from '../utils/imageCompressor';
 import {
   fetchAdminDriversApi,
   approveDriverApi,
@@ -45,11 +54,37 @@ import {
   fetchAdminStatsApi,
   requestAdminPasswordSetupApi,
   setAdminPasswordApi,
+  uploadDriverDocsApi,
   logoutApi,
 } from '../utils/api';
 import { clearAuthSession } from '../services/api';
 import { HYDERABAD_LOCALITIES } from '../utils/constants';
 import SearchableSelect from './common/SearchableSelect';
+
+function formatHistoryDetails(details) {
+  if (!details) return 'No additional details recorded';
+  if (typeof details === 'string') return details;
+  if (typeof details !== 'object') return String(details);
+
+  const parts = [];
+  if (details.reason) parts.push(`Reason: ${details.reason}`);
+  if (details.email) parts.push(`Admin: ${details.email}`);
+  if (Array.isArray(details.updatedFields) && details.updatedFields.length > 0) {
+    parts.push(`Updated fields: ${details.updatedFields.join(', ')}`);
+  }
+  if (details.bonusDays) parts.push(`Extended: +${details.bonusDays} days`);
+  if (details.newExpiry) parts.push(`New expiry: ${new Date(details.newExpiry).toLocaleDateString('en-IN')}`);
+  if (details.approvedAt) parts.push(`Approved at: ${new Date(details.approvedAt).toLocaleString('en-IN')}`);
+  if (details.deletedDriver?.name) parts.push(`Deleted record: ${details.deletedDriver.name}`);
+  if (details.restoredSnapshot?.name) parts.push(`Restored record: ${details.restoredSnapshot.name}`);
+
+  if (parts.length > 0) return parts.join(' · ');
+  try {
+    return JSON.stringify(details);
+  } catch {
+    return 'Action recorded';
+  }
+}
 
 export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUpdated }) {
   // Authentication State
@@ -86,6 +121,8 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
   const [deletingDriverId, setDeletingDriverId] = useState(null);
   const [adminFieldErrors, setAdminFieldErrors] = useState({});
   const [isDriverSaving, setIsDriverSaving] = useState(false);
+  const [adminPhotoFile, setAdminPhotoFile] = useState(null);
+  const [adminPhotoPreview, setAdminPhotoPreview] = useState('');
 
   // Form State for Add / Edit
   const [driverForm, setDriverForm] = useState({
@@ -171,10 +208,11 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
     const fetchInitial = async () => {
       setLoading(true);
       try {
-        const [driversRes, bookingsRes, historyData] = await Promise.all([
+        const [driversRes, bookingsRes, historyData, statsData] = await Promise.all([
           fetchAdminDriversApi(),
           fetchAdminBookingsApi().catch(() => ({ success: false, data: [] })),
           fetchAdminHistoryApi().catch(() => []),
+          fetchAdminStatsApi().catch(() => null),
         ]);
         if (mounted && driversRes.success) {
           setDrivers(driversRes.data);
@@ -183,6 +221,7 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
         }
         if (mounted && bookingsRes.success) setBookings(bookingsRes.data);
         if (mounted && Array.isArray(historyData)) setHistoryList(historyData);
+        if (mounted && statsData) setStats(statsData);
       } catch {
         if (mounted) toast.error('Failed to connect to backend admin API');
       } finally {
@@ -354,31 +393,110 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
     }
   };
 
-  // CRUD 2: Create Driver
-  const handleCreateSubmit = async (e) => {
-    e.preventDefault();
+  // Upload & compress admin-selected driver profile photo before submit
+  const handleAdminPhotoChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const validation = validatePhotoFile(file, 5);
+    if (!validation.valid) {
+      toast.error(validation.error);
+      e.target.value = '';
+      return;
+    }
+    try {
+      const result = await compressPhoto(file);
+      setAdminPhotoFile(result.file);
+      setAdminPhotoPreview(result.dataUrl);
+      toast.success(`Profile photo ready (${result.compressedSizeMB})`);
+    } catch (err) {
+      toast.error(err?.message || 'Could not process image file');
+    }
+  };
+
+  // Validate shared driver fields & upload photo to Cloudinary if selected
+  const prepareDriverPayload = async (requireKycFields) => {
+    const nameVal = validateName(driverForm.name);
+    if (!nameVal.isValid) {
+      setAdminFieldErrors({ name: nameVal.error });
+      toast.error(nameVal.error);
+      return null;
+    }
+
     const phoneVal = validateIndianMobile(driverForm.phone);
     if (!phoneVal.isValid) {
       setAdminFieldErrors({ phone: phoneVal.error });
       toast.error(phoneVal.error);
-      return;
+      return null;
     }
 
-    if (driverForm.aadhaarNo) {
+    let formattedLicense = driverForm.licenseNo;
+    if (requireKycFields || String(driverForm.licenseNo || '').trim()) {
+      const licVal = validateDrivingLicense(driverForm.licenseNo);
+      if (!licVal.isValid) {
+        setAdminFieldErrors({ licenseNo: licVal.error });
+        toast.error(licVal.error);
+        return null;
+      }
+      formattedLicense = licVal.formatted || licVal.cleaned;
+    }
+
+    let formattedAadhaar = driverForm.aadhaarNo;
+    if (requireKycFields || String(driverForm.aadhaarNo || '').trim()) {
       const aadhaarVal = validateAadhaar(driverForm.aadhaarNo);
       if (!aadhaarVal.isValid) {
         setAdminFieldErrors({ aadhaarNo: aadhaarVal.error });
         toast.error(aadhaarVal.error);
-        return;
+        return null;
       }
+      formattedAadhaar = aadhaarVal.formatted;
     }
 
+    const expVal = validateExperience(driverForm.experience);
+    if (!expVal.isValid) {
+      setAdminFieldErrors({ experience: expVal.error });
+      toast.error(expVal.error);
+      return null;
+    }
+
+    let photoUrl = driverForm.photo || '';
+    if (adminPhotoFile instanceof File) {
+      const uploadData = new FormData();
+      uploadData.append('photo', adminPhotoFile);
+      const uploadRes = await uploadDriverDocsApi(uploadData);
+      const uploadedUrls = uploadRes?.urls || uploadRes?.data || {};
+      if (!uploadRes?.success || !uploadedUrls.photo) {
+        toast.error(uploadRes?.message || 'Failed to upload driver photo to Cloudinary.');
+        return null;
+      }
+      photoUrl = uploadedUrls.photo;
+    } else if (typeof photoUrl === 'string' && photoUrl.startsWith('data:image/')) {
+      photoUrl = '';
+    }
+
+    return {
+      ...driverForm,
+      name: nameVal.cleaned,
+      phone: phoneVal.cleaned,
+      licenseNo: formattedLicense,
+      aadhaarNo: formattedAadhaar,
+      experience: expVal.value,
+      hourlyRate: Number(driverForm.hourlyRate) || 180,
+      photo: photoUrl,
+    };
+  };
+
+  // CRUD 2: Create Driver
+  const handleCreateSubmit = async (e) => {
+    e.preventDefault();
     setAdminFieldErrors({});
     setIsDriverSaving(true);
     try {
-      const res = await createDriverApi(driverForm);
+      const payload = await prepareDriverPayload(true);
+      if (!payload) return;
+
+      const res = await createDriverApi(payload);
       if (res.success) {
-        toast.success(`Driver ${driverForm.name} created successfully!`);
+        toast.success(`Driver ${payload.name} created successfully!`);
         setIsAddModalOpen(false);
         resetForm();
         loadAdminData();
@@ -398,6 +516,8 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
   // CRUD 3: Open Edit Driver
   const handleOpenEdit = (driver) => {
     setAdminFieldErrors({});
+    setAdminPhotoFile(null);
+    setAdminPhotoPreview(driver.photo || '');
     setEditingDriver(driver);
     setDriverForm({
       name: driver.name || '',
@@ -419,28 +539,15 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
     e.preventDefault();
     if (!editingDriver) return;
 
-    const phoneVal = validateIndianMobile(driverForm.phone);
-    if (!phoneVal.isValid) {
-      setAdminFieldErrors({ phone: phoneVal.error });
-      toast.error(phoneVal.error);
-      return;
-    }
-
-    if (driverForm.aadhaarNo) {
-      const aadhaarVal = validateAadhaar(driverForm.aadhaarNo);
-      if (!aadhaarVal.isValid) {
-        setAdminFieldErrors({ aadhaarNo: aadhaarVal.error });
-        toast.error(aadhaarVal.error);
-        return;
-      }
-    }
-
     setAdminFieldErrors({});
     setIsDriverSaving(true);
     try {
-      const res = await updateDriverApi(editingDriver.id, driverForm);
+      const payload = await prepareDriverPayload(false);
+      if (!payload) return;
+
+      const res = await updateDriverApi(editingDriver.id, payload);
       if (res.success) {
-        toast.success(`Updated driver ${driverForm.name}!`);
+        toast.success(`Updated driver ${payload.name}!`);
         setEditingDriver(null);
         resetForm();
         loadAdminData();
@@ -475,6 +582,9 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
   };
 
   const resetForm = () => {
+    setAdminFieldErrors({});
+    setAdminPhotoFile(null);
+    setAdminPhotoPreview('');
     setDriverForm({
       name: '',
       phone: '',
@@ -644,6 +754,7 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
       });
       if (res.success && res.data?.token) {
         localStorage.setItem('mana_admin_token', res.data.token);
+        localStorage.setItem('vt_auth_token', res.data.token);
         setAdminAuthed(true);
         toast.success('Password updated successfully');
       } else {
@@ -1824,11 +1935,11 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
                       </div>
 
                       <p className="text-neutral-700 leading-relaxed font-normal">
-                        {item.details}
+                        {formatHistoryDetails(item.details)}
                       </p>
 
                       <div className="text-[11px] text-neutral-400 font-mono">
-                        Timestamp: {new Date(item.timestamp).toLocaleString('en-IN', {
+                        Timestamp: {new Date(item.timestamp || item.createdAt).toLocaleString('en-IN', {
                           day: '2-digit',
                           month: 'short',
                           year: 'numeric',
@@ -1982,7 +2093,7 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
       {/* MODAL 1: ADD NEW DRIVER (CRUD CREATE) */}
       {isAddModalOpen && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-xl w-full space-y-5 my-8">
+          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-xl w-full space-y-5 my-8 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
               <h3 className="font-bold text-neutral-950 text-base font-sans flex items-center gap-2">
                 <Plus className="w-5 h-5 text-neutral-900" />
@@ -1999,23 +2110,36 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
             </div>
 
             <form onSubmit={handleCreateSubmit} className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Full Name</label>
+                  <label className="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Full Name *</label>
                   <input
                     type="text"
                     required
+                    placeholder="e.g. Ramesh Naidu"
                     value={driverForm.name}
-                    onChange={(e) => setDriverForm({ ...driverForm, name: e.target.value })}
-                    className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-semibold text-neutral-900"
+                    onChange={(e) => {
+                      setAdminFieldErrors((prev) => ({ ...prev, name: null }));
+                      setDriverForm({ ...driverForm, name: e.target.value });
+                    }}
+                    className={`w-full px-3 py-2 bg-neutral-50 border rounded-xl text-xs font-semibold text-neutral-900 ${
+                      adminFieldErrors.name ? 'border-red-500 bg-red-50/30' : 'border-neutral-200'
+                    }`}
                   />
+                  {adminFieldErrors.name && (
+                    <p className="mt-1 text-xs text-red-600 font-semibold flex items-center gap-1">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{adminFieldErrors.name}</span>
+                    </p>
+                  )}
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Mobile Number</label>
+                  <label className="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Mobile Number *</label>
                   <input
                     type="tel"
                     required
                     maxLength={10}
+                    placeholder="10-digit mobile"
                     value={driverForm.phone}
                     onChange={(e) => {
                       setAdminFieldErrors((prev) => ({ ...prev, phone: null }));
@@ -2029,6 +2153,54 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
                     <p className="mt-1 text-xs text-red-600 font-semibold flex items-center gap-1">
                       <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                       <span>{adminFieldErrors.phone}</span>
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Driving License No. *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="TS-09-2023-0098765"
+                    value={driverForm.licenseNo}
+                    onChange={(e) => {
+                      setAdminFieldErrors((prev) => ({ ...prev, licenseNo: null }));
+                      setDriverForm({ ...driverForm, licenseNo: formatDrivingLicenseInput(e.target.value) });
+                    }}
+                    className={`w-full px-3 py-2 bg-neutral-50 border rounded-xl text-xs font-semibold font-mono text-neutral-900 ${
+                      adminFieldErrors.licenseNo ? 'border-red-500 bg-red-50/30' : 'border-neutral-200'
+                    }`}
+                  />
+                  {adminFieldErrors.licenseNo && (
+                    <p className="mt-1 text-xs text-red-600 font-semibold flex items-center gap-1">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{adminFieldErrors.licenseNo}</span>
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Aadhaar Number *</label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={14}
+                    placeholder="XXXX-XXXX-XXXX"
+                    value={driverForm.aadhaarNo}
+                    onChange={(e) => {
+                      setAdminFieldErrors((prev) => ({ ...prev, aadhaarNo: null }));
+                      setDriverForm({ ...driverForm, aadhaarNo: formatAadhaarInput(e.target.value) });
+                    }}
+                    className={`w-full px-3 py-2 bg-neutral-50 border rounded-xl text-xs font-semibold font-mono text-neutral-900 ${
+                      adminFieldErrors.aadhaarNo ? 'border-red-500 bg-red-50/30' : 'border-neutral-200'
+                    }`}
+                  />
+                  {adminFieldErrors.aadhaarNo && (
+                    <p className="mt-1 text-xs text-red-600 font-semibold flex items-center gap-1">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{adminFieldErrors.aadhaarNo}</span>
                     </p>
                   )}
                 </div>
@@ -2109,13 +2281,54 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
                   </div>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Experience (Yrs)</label>
+                  <label className="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Experience (Yrs) *</label>
                   <input
                     type="number"
+                    required
+                    min={1}
+                    max={50}
                     value={driverForm.experience}
-                    onChange={(e) => setDriverForm({ ...driverForm, experience: e.target.value })}
+                    onChange={(e) => {
+                      setAdminFieldErrors((prev) => ({ ...prev, experience: null }));
+                      setDriverForm({ ...driverForm, experience: e.target.value });
+                    }}
+                    className={`w-full px-3 py-2 bg-neutral-50 border rounded-xl text-xs font-semibold text-neutral-900 ${
+                      adminFieldErrors.experience ? 'border-red-500 bg-red-50/30' : 'border-neutral-200'
+                    }`}
+                  />
+                  {adminFieldErrors.experience && (
+                    <p className="mt-1 text-xs text-red-600 font-semibold flex items-center gap-1">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{adminFieldErrors.experience}</span>
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Languages Spoken</label>
+                  <input
+                    type="text"
+                    placeholder="Telugu, Hindi, English"
+                    value={driverForm.languages}
+                    onChange={(e) => setDriverForm({ ...driverForm, languages: e.target.value })}
                     className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-semibold text-neutral-900"
                   />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Profile Photo (Cloudinary)</label>
+                  <div className="flex items-center gap-2.5">
+                    {adminPhotoPreview && (
+                      <img src={adminPhotoPreview} alt="Preview" className="w-9 h-9 rounded-full object-cover border border-neutral-300 shrink-0" />
+                    )}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleAdminPhotoChange}
+                      className="block w-full text-[11px] text-neutral-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-full file:border-0 file:text-[11px] file:font-semibold file:bg-neutral-900 file:text-white hover:file:bg-neutral-700 cursor-pointer"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -2144,7 +2357,7 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
       {/* MODAL 2: EDIT DRIVER (CRUD UPDATE) */}
       {editingDriver && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-xl w-full space-y-5 my-8">
+          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-xl w-full space-y-5 my-8 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
               <h3 className="font-bold text-neutral-950 text-base font-sans flex items-center gap-2">
                 <Edit className="w-5 h-5 text-neutral-900" />
@@ -2160,19 +2373,30 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
             </div>
 
             <form onSubmit={handleUpdateSubmit} className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Full Name</label>
+                  <label className="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Full Name *</label>
                   <input
                     type="text"
                     required
                     value={driverForm.name}
-                    onChange={(e) => setDriverForm({ ...driverForm, name: e.target.value })}
-                    className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-semibold text-neutral-900"
+                    onChange={(e) => {
+                      setAdminFieldErrors((prev) => ({ ...prev, name: null }));
+                      setDriverForm({ ...driverForm, name: e.target.value });
+                    }}
+                    className={`w-full px-3 py-2 bg-neutral-50 border rounded-xl text-xs font-semibold text-neutral-900 ${
+                      adminFieldErrors.name ? 'border-red-500 bg-red-50/30' : 'border-neutral-200'
+                    }`}
                   />
+                  {adminFieldErrors.name && (
+                    <p className="mt-1 text-xs text-red-600 font-semibold flex items-center gap-1">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{adminFieldErrors.name}</span>
+                    </p>
+                  )}
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Mobile Number</label>
+                  <label className="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Mobile Number *</label>
                   <input
                     type="tel"
                     required
@@ -2190,6 +2414,52 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
                     <p className="mt-1 text-xs text-red-600 font-semibold flex items-center gap-1">
                       <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                       <span>{adminFieldErrors.phone}</span>
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Driving License No.</label>
+                  <input
+                    type="text"
+                    placeholder="TS-09-2023-0098765"
+                    value={driverForm.licenseNo}
+                    onChange={(e) => {
+                      setAdminFieldErrors((prev) => ({ ...prev, licenseNo: null }));
+                      setDriverForm({ ...driverForm, licenseNo: formatDrivingLicenseInput(e.target.value) });
+                    }}
+                    className={`w-full px-3 py-2 bg-neutral-50 border rounded-xl text-xs font-semibold font-mono text-neutral-900 ${
+                      adminFieldErrors.licenseNo ? 'border-red-500 bg-red-50/30' : 'border-neutral-200'
+                    }`}
+                  />
+                  {adminFieldErrors.licenseNo && (
+                    <p className="mt-1 text-xs text-red-600 font-semibold flex items-center gap-1">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{adminFieldErrors.licenseNo}</span>
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Aadhaar Number</label>
+                  <input
+                    type="text"
+                    maxLength={14}
+                    placeholder="XXXX-XXXX-XXXX"
+                    value={driverForm.aadhaarNo}
+                    onChange={(e) => {
+                      setAdminFieldErrors((prev) => ({ ...prev, aadhaarNo: null }));
+                      setDriverForm({ ...driverForm, aadhaarNo: formatAadhaarInput(e.target.value) });
+                    }}
+                    className={`w-full px-3 py-2 bg-neutral-50 border rounded-xl text-xs font-semibold font-mono text-neutral-900 ${
+                      adminFieldErrors.aadhaarNo ? 'border-red-500 bg-red-50/30' : 'border-neutral-200'
+                    }`}
+                  />
+                  {adminFieldErrors.aadhaarNo && (
+                    <p className="mt-1 text-xs text-red-600 font-semibold flex items-center gap-1">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{adminFieldErrors.aadhaarNo}</span>
                     </p>
                   )}
                 </div>
@@ -2289,6 +2559,43 @@ export default function AdminPortal({ onBackToHome, pricingSettings, onPricingUp
                         {s.label}
                       </button>
                     ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Experience (Yrs)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={driverForm.experience}
+                    onChange={(e) => setDriverForm({ ...driverForm, experience: e.target.value })}
+                    className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-semibold text-neutral-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Languages</label>
+                  <input
+                    type="text"
+                    value={driverForm.languages}
+                    onChange={(e) => setDriverForm({ ...driverForm, languages: e.target.value })}
+                    className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-semibold text-neutral-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Profile Photo</label>
+                  <div className="flex items-center gap-2">
+                    {adminPhotoPreview && (
+                      <img src={adminPhotoPreview} alt="Preview" className="w-8 h-8 rounded-full object-cover border border-neutral-300 shrink-0" />
+                    )}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleAdminPhotoChange}
+                      className="block w-full text-[11px] text-neutral-600 file:mr-2 file:py-1 file:px-2.5 file:rounded-full file:border-0 file:text-[10px] file:font-semibold file:bg-neutral-900 file:text-white cursor-pointer"
+                    />
                   </div>
                 </div>
               </div>

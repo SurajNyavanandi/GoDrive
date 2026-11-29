@@ -11,6 +11,7 @@ const logger = require('../utils/logger');
 const { AppError } = require('../utils/errorHandler');
 const { PAGINATION, HTTP_STATUS } = require('../config/constants');
 const { memoryStore, isDbConnected } = require('./memoryStore');
+const { safeEqual, generateNumericOtp } = require('../utils/securityHelpers');
 
 /**
  * Validates whether an email is present in the authorized admin list.
@@ -176,9 +177,9 @@ async function verifyAdminOtp({ email, otp }) {
     throw new AppError('The verification code has expired. Please request a new code.', HTTP_STATUS.BAD_REQUEST, 'OTP_EXPIRED');
   }
 
-  // Verify hash match
+  // Verify hash match using constant-time comparison
   const hashedInput = crypto.createHash('sha256').update(inputOtp).digest('hex');
-  if (hashedInput !== user.adminOtp) {
+  if (!safeEqual(hashedInput, user.adminOtp)) {
     user.adminOtpAttempts = (user.adminOtpAttempts || 0) + 1;
     const remaining = 5 - user.adminOtpAttempts;
     if (isDbConnected()) await user.save({ validateBeforeSave: false });
@@ -326,7 +327,7 @@ async function requestAdminPasswordSetup(email) {
     throw new AppError('This email is not authorized for portal access.', HTTP_STATUS.FORBIDDEN, 'FORBIDDEN');
   }
 
-  const verificationCode = String(Math.floor(100000 + Math.random() * 900000));
+  const verificationCode = generateNumericOtp(6);
   const hashedToken = crypto.createHash('sha256').update(verificationCode).digest('hex');
 
   if (!isDbConnected()) {
@@ -392,7 +393,7 @@ async function setAdminPassword({ email, token, password }) {
     const user = memoryStore.users.find(
       (u) =>
         u.email === cleanEmail &&
-        u.resetPasswordToken === hashedToken &&
+        safeEqual(u.resetPasswordToken, hashedToken) &&
         u.resetPasswordExpire &&
         new Date(u.resetPasswordExpire).getTime() > Date.now()
     );
@@ -453,6 +454,7 @@ async function setAdminPassword({ email, token, password }) {
  */
 async function recordAdminAction(actionType, targetType, targetId, targetName, details = {}, previousState = null) {
   try {
+    const now = new Date();
     const payload = {
       id: `hist-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
       actionType,
@@ -461,7 +463,8 @@ async function recordAdminAction(actionType, targetType, targetId, targetName, d
       targetName: String(targetName || ''),
       details,
       previousState,
-      createdAt: new Date(),
+      timestamp: now,
+      createdAt: now,
     };
 
     if (!isDbConnected()) {

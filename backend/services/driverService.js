@@ -10,6 +10,7 @@ const {
 const { DEFAULT_PRICING, PAGINATION } = require('../config/constants');
 const { AppError } = require('../utils/errorHandler');
 const { memoryStore, isDbConnected } = require('./memoryStore');
+const { generateNumericOtp } = require('../utils/securityHelpers');
 
 function getStandardPriceForDriverType(driverType, pricing) {
   const p = pricing || DEFAULT_PRICING;
@@ -18,7 +19,7 @@ function getStandardPriceForDriverType(driverType, pricing) {
   return Number(p.freelanceSubscriptionPrice) || 49;
 }
 
-function enrichDriverSubscriptionInfo(driver, pricing = null) {
+function enrichDriverSubscriptionInfo(driver, pricing = null, { includeReviewOtp = true } = {}) {
   if (!driver) return null;
   const currentPricing = pricing || DEFAULT_PRICING;
   const remainingDays = computeRemainingDays(driver.subscriptionExpiry);
@@ -51,14 +52,19 @@ function enrichDriverSubscriptionInfo(driver, pricing = null) {
       ? Number(driver.lockedSubscriptionFee)
       : standardFee;
 
-  return {
+  const enriched = {
     ...driver,
     remainingDays,
     subscriptionStatusText,
-    reviewOtp: constantOtp,
     lockedSubscriptionFee,
     standardFee,
   };
+  if (includeReviewOtp && constantOtp) {
+    enriched.reviewOtp = constantOtp;
+  } else {
+    delete enriched.reviewOtp;
+  }
+  return enriched;
 }
 
 function escapeRegex(value) {
@@ -112,7 +118,7 @@ async function getPublicDriversPaged(
     const pricing = await getPricingSettings();
     const data = filtered.slice(start, start + safeLimit).map((d) => {
       const { reviewOtp: _otp, aadhaarNo: _aadhaar, ...safeDriver } = d;
-      return enrichDriverSubscriptionInfo(safeDriver, pricing);
+      return enrichDriverSubscriptionInfo(safeDriver, pricing, { includeReviewOtp: false });
     });
     return {
       data,
@@ -151,7 +157,7 @@ async function getPublicDriversPaged(
     .lean();
 
   const pricing = await getPricingSettings();
-  const data = rawDrivers.map((d) => enrichDriverSubscriptionInfo(d, pricing));
+  const data = rawDrivers.map((d) => enrichDriverSubscriptionInfo(d, pricing, { includeReviewOtp: false }));
 
   return {
     data,
@@ -287,7 +293,7 @@ async function registerNewDriver(driverData) {
       subscriptionPlan: 'free_trial',
       remainingDays: 90,
       subscriptionExpiry: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
-      reviewOtp: String(Math.floor(1000 + Math.random() * 9000)),
+      reviewOtp: generateNumericOtp(4),
       rating: 5.0,
       trips: 0,
       createdAt: new Date(),
@@ -320,7 +326,7 @@ async function registerNewDriver(driverData) {
     subscriptionPlan: 'free_trial',
     remainingDays: 90,
     subscriptionExpiry: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
-    reviewOtp: String(Math.floor(1000 + Math.random() * 9000)),
+    reviewOtp: generateNumericOtp(4),
     ...driverData,
     phone: normalizedPhone,
     rawPhone: driverData.phone.replace(/\D/g, '').slice(-10),
