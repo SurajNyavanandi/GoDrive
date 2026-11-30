@@ -11,8 +11,8 @@ const { spawn } = require('child_process');
 const path = require('path');
 
 const root        = path.resolve(__dirname, '..');
-const backendDir  = path.join(root, 'backend');
-const frontendDir = path.join(root, 'frontend');
+const serverDir   = path.join(root, 'server');
+const clientDir   = path.join(root, 'client');
 
 const isWin = process.platform === 'win32';
 
@@ -57,28 +57,28 @@ console.log('  Backend  → http://localhost:5000');
 console.log('  Frontend → http://localhost:3000\n');
 
 killPort5000(() => {
-  // Backend: use node executable directly (no shell needed)
-  const backend = startProcess(
-    'Backend ',
+  // Server: use node executable directly (no shell needed)
+  const server = startProcess(
+    'Server  ',
     process.execPath,
-    ['--watch', 'server.js'],
-    backendDir,
+    ['--watch', 'src/server.js'],
+    serverDir,
     'green'
   );
 
-  // Frontend: use npm (needs shell on Windows)
-  const frontend = startProcess(
-    'Frontend',
+  // Client: use npm (needs shell on Windows)
+  const client = startProcess(
+    'Client  ',
     'npm',
     ['run', 'dev:vite'],
-    frontendDir,
+    clientDir,
     'blue'
   );
 
   function shutdown() {
     console.log('\n\x1b[33mShutting down both servers…\x1b[0m');
-    try { backend.kill('SIGTERM');  } catch {}
-    try { frontend.kill('SIGTERM'); } catch {}
+    try { server.kill('SIGTERM'); } catch {}
+    try { client.kill('SIGTERM'); } catch {}
     setTimeout(() => process.exit(0), 1500);
   }
 
