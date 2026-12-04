@@ -1,9 +1,10 @@
 const mongoose = require('mongoose');
 const crypto = require('crypto');
+const env = require('../config/env');
 const { isDbConnected } = require('../config/db');
 const logger = require('../utils/logger');
 
-const BUCKET_NAME = 'uploads';
+const BUCKET_NAME = env.GRIDFS_BUCKET_NAME || 'uploads';
 
 /**
  * Returns a GridFSBucket instance for the active Mongoose connection,

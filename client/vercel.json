@@ -4,6 +4,14 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/api/(.*)",
+      "destination": "https://godrive-293l.onrender.com/api/$1"
+    },
+    {
+      "source": "/health",
+      "destination": "https://godrive-293l.onrender.com/health"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
