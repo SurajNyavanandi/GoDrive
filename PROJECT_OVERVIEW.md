@@ -35,7 +35,7 @@
 - `zod` (`^4.6.7`) — Strict input and `.env` schema validation (`.strict()` blocks extra injected fields).
 - `jsonwebtoken` (`^9.0.3`) & `bcryptjs` (`^3.0.3`) — Stateless JWT sessions and salted password hashing.
 - `helmet`, `cors`, `compression`, `express-rate-limit` — HTTP security headers, origin controls, gzip shrinking, and anti-abuse throttling.
-- `multer` (`^2.5.0`) & `cloudinary` (`^2.11.0`) — In-memory upload validation (binary Magic Bytes) and permanent cloud media storage.
+- `multer` (`^2.5.0`) & MongoDB `GridFSBucket` — In-memory upload validation (binary Magic Bytes) and persistent GridFS media storage.
 - `resend` (`^6.41.0`) & `pino` (`^9.6.0`) — Transactional/2FA emails and PII-masked JSON server logs.
 - `dotenv` (`^18.0.1`) — Environment config loader.
 - `supertest` & `mongodb-memory-server` — Full HTTP + database integration tests.
@@ -50,7 +50,7 @@
   - `Reviews` (OTP-verified ratings & comments)
   - `PricingSettings` (dynamic fare & plan pricing)
   - `AdminHistory` (audit log + `previousState` restore snapshots)
-- **Cloudinary CDN:** Driver profile photos and Aadhaar/License images (`mana-drivers/avatars`, `mana-drivers/kyc`).
+- **MongoDB GridFS (`uploads.files` / `uploads.chunks`):** Driver profile photos and Aadhaar/License images served via `GET /api/files/:id`.
 - **Browser Storage:** Auth tokens (`localStorage` + `HttpOnly` cookies) and marketing UTM attribution tags (`sessionStorage`).
 
 ---
@@ -86,7 +86,7 @@ GoDrive26/
 │   │   ├── routes/          # Express route definitions
 │   │   ├── middlewares/     # JWT/Admin/IDOR auth, rate limiter, Zod validation
 │   │   ├── validators/      # Strict Zod payload schemas
-│   │   ├── services/        # Business logic, DB queries & Razorpay/Cloudinary/Resend/MSG91
+│   │   ├── services/        # Business logic, DB queries & Razorpay/GridFS/Resend/MSG91
 │   │   ├── utils/           # Error handler, PII-masked Pino logger, Magic Byte upload guard, crypto helpers
 │   │   ├── app.js           # Express middleware & route wiring
 │   │   └── server.js        # Database boot, HTTP bind, graceful shutdown

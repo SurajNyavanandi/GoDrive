@@ -3,7 +3,7 @@ const driverService = require('../services/driverService');
 const reviewService = require('../services/reviewService');
 const { verifyOtp } = require('../services/msg91Service');
 const { validateFileSignature } = require('../utils/upload');
-const { uploadDocument, isConfigured } = require('../services/cloudinaryService');
+const { uploadDocument, getGridFSBucket } = require('../services/gridfsService');
 const env = require('../config/env');
 const { setAuthCookies } = require('../utils/cookies');
 const { errorResponse, paginatedResponse } = require('../utils/apiResponse');
@@ -58,7 +58,7 @@ const uploadDocsHandler = asyncHandler(async (req, res) => {
     message: 'Documents uploaded successfully',
     urls,
     data: urls,
-    isCloudinary: isConfigured,
+    storage: getGridFSBucket() ? 'gridfs' : 'sandbox',
   });
 });
 

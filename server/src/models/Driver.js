@@ -135,6 +135,11 @@ const driverSchema = new mongoose.Schema(
       type: Number,
       min: 0,
     },
+    isDemo: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
   },
   {
     timestamps: true,

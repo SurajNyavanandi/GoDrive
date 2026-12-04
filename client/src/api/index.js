@@ -1,4 +1,4 @@
-import api from './apiClient';
+import api, { toFriendlyNetworkMessage } from './apiClient';
 import logger from '../utils/logger';
 
 function formatApiError(err, defaultMessage) {
@@ -8,7 +8,7 @@ function formatApiError(err, defaultMessage) {
     status: err?.statusCode || err?.response?.status || 500,
     code: data?.code || err?.code || 'REQUEST_FAILED',
     field: data?.field || err?.field,
-    message: data?.message || err?.message || defaultMessage,
+    message: toFriendlyNetworkMessage(err, defaultMessage),
     ...(data?.driver ? { driver: data.driver } : {}),
   };
 }

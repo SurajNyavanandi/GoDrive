@@ -38,13 +38,46 @@ export function clearAuthSession() {
 
 const api = axios.create({
   baseURL,
-  timeout: 15000,
+  timeout: 45000,
   withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
     Accept: 'application/json',
   },
 });
+
+const MAX_GET_RETRIES = 2;
+
+function isTimeoutError(error) {
+  return (
+    error?.code === 'ECONNABORTED' ||
+    error?.code === 'ETIMEDOUT' ||
+    /timeout of \d+ms exceeded/i.test(error?.message || '')
+  );
+}
+
+function isRetryableGetError(error) {
+  const config = error?.config;
+  if (!config || config.signal?.aborted) return false;
+  if ((config.method || 'get').toLowerCase() !== 'get') return false;
+  if (error?.name === 'CanceledError' || error?.code === 'ERR_CANCELED') return false;
+
+  const status = error?.response?.status;
+  return isTimeoutError(error) || !error?.response || status === 502 || status === 503 || status === 504;
+}
+
+export function toFriendlyNetworkMessage(error, fallback = 'An unexpected network error occurred') {
+  const data = error?.response?.data;
+  if (data?.message) return data.message;
+  if (data?.error?.message) return data.error.message;
+  if (isTimeoutError(error)) {
+    return 'Server is waking up and taking a bit longer than usual. Please wait a moment and try again.';
+  }
+  if (!error?.response && (error?.message === 'Network Error' || error?.code === 'ERR_NETWORK')) {
+    return 'Unable to reach the server right now. Please check your connection or try again in a moment.';
+  }
+  return error?.message || fallback;
+}
 
 // Request Interceptor: Attach bearer token, admin key, and handle FormData boundaries
 api.interceptors.request.use(
@@ -112,6 +145,17 @@ api.interceptors.response.use(
   async (error) => {
     const originalRequest = error.config;
     const status = error.response?.status;
+
+    if (isRetryableGetError(error)) {
+      const retryCount = originalRequest._getRetryCount || 0;
+      if (retryCount < MAX_GET_RETRIES) {
+        originalRequest._getRetryCount = retryCount + 1;
+        await new Promise((resolve) => setTimeout(resolve, 1000 * originalRequest._getRetryCount));
+        if (!originalRequest.signal?.aborted) {
+          return api(originalRequest);
+        }
+      }
+    }
 
     if (status === 401 && originalRequest && !originalRequest._retry && !isAuthEndpoint(originalRequest.url)) {
       const refreshToken =
@@ -184,18 +228,15 @@ api.interceptors.response.use(
     }
 
     const data = error.response?.data;
-    const message =
-      data?.message ||
-      data?.error?.message ||
-      error.message ||
-      'An unexpected network error occurred';
+    const message = toFriendlyNetworkMessage(error);
 
     const enhancedError = new Error(message);
     enhancedError.response = error.response;
     enhancedError.statusCode = status;
-    enhancedError.code = data?.code || data?.error?.code;
+    enhancedError.code = data?.code || data?.error?.code || error.code;
     enhancedError.field = data?.field || data?.error?.field;
     enhancedError.data = data;
+    enhancedError.isTimeout = isTimeoutError(error);
     return Promise.reject(enhancedError);
   }
 );

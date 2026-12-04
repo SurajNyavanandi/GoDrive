@@ -138,4 +138,44 @@ describe('Central Axios API Client', () => {
     expect(localStorage.getItem('refreshToken')).toBeNull();
     expect(localStorage.getItem('godrive_admin_token')).toBeNull();
   });
+
+  it('uses a 45000ms timeout and retries transient GET timeouts before succeeding', async () => {
+    expect(api.defaults.timeout).toBe(45000);
+
+    let attempts = 0;
+    api.defaults.adapter = async (config) => {
+      attempts += 1;
+      if (attempts === 1) {
+        const err = new Error('timeout of 45000ms exceeded');
+        err.code = 'ECONNABORTED';
+        err.config = config;
+        return Promise.reject(err);
+      }
+      return {
+        data: { success: true, data: [] },
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+      };
+    };
+
+    const res = await api.get('/drivers');
+    expect(attempts).toBe(2);
+    expect(res.data.success).toBe(true);
+  });
+
+  it('maps raw timeout errors to a friendly message without exposing ms details', async () => {
+    api.defaults.adapter = async (config) => {
+      const err = new Error('timeout of 45000ms exceeded');
+      err.code = 'ECONNABORTED';
+      err.config = config;
+      return Promise.reject(err);
+    };
+
+    await expect(api.post('/bookings', {})).rejects.toMatchObject({
+      isTimeout: true,
+      message: 'Server is waking up and taking a bit longer than usual. Please wait a moment and try again.',
+    });
+  });
 });

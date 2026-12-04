@@ -11,6 +11,21 @@ const { DEFAULT_PRICING, PAGINATION } = require('../config/constants');
 const { AppError } = require('../utils/errorHandler');
 const { memoryStore, isDbConnected } = require('./memoryStore');
 const { generateNumericOtp } = require('../utils/securityHelpers');
+const { deleteFileById, deleteFilesFromRecord } = require('./gridfsService');
+
+const MEDIA_FIELDS = ['aadhaarPhoto', 'licensePhoto', 'photo'];
+
+async function cleanupReplacedMedia(existing, cleanUpdate) {
+  if (!existing || !cleanUpdate) return;
+  await Promise.all(
+    MEDIA_FIELDS.map((field) => {
+      if (cleanUpdate[field] !== undefined && existing[field] && cleanUpdate[field] !== existing[field]) {
+        return deleteFileById(existing[field]);
+      }
+      return Promise.resolve(false);
+    })
+  );
+}
 
 function getStandardPriceForDriverType(driverType, pricing) {
   const p = pricing || DEFAULT_PRICING;
@@ -374,6 +389,7 @@ async function updateDriverByAdmin(driverId, updateData) {
   ).lean();
 
   if (updated) {
+    await cleanupReplacedMedia(existing, cleanUpdate);
     await recordAdminAction('UPDATE_DRIVER', 'DRIVER', driverId, updated.name, { updatedFields: Object.keys(cleanUpdate) }, existing);
   }
 
@@ -396,6 +412,7 @@ async function deleteDriverByAdmin(driverId) {
 
   const deleted = await Driver.findOneAndDelete({ id: driverId }).lean();
   if (deleted) {
+    await deleteFilesFromRecord(existing);
     await recordAdminAction('DELETE_DRIVER', 'DRIVER', driverId, existing.name, { deletedDriver: existing }, existing);
     return true;
   }
@@ -689,6 +706,9 @@ async function updateDriverSelfProfile(driverId, profileData) {
     return enrichDriverSubscriptionInfo(memoryStore.drivers[idx], pricing);
   }
 
+  const existing = await Driver.findOne({ id: driverId }).lean();
+  if (!existing) return null;
+
   const updated = await Driver.findOneAndUpdate(
     { id: driverId },
     { $set: cleanUpdate },
@@ -696,6 +716,7 @@ async function updateDriverSelfProfile(driverId, profileData) {
   ).lean();
 
   if (!updated) return null;
+  await cleanupReplacedMedia(existing, cleanUpdate);
   const pricing = await getPricingSettings();
   return enrichDriverSubscriptionInfo(updated, pricing);
 }
