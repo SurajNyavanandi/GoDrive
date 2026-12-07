@@ -74,6 +74,8 @@ async function createApp() {
   const platformSelfOrigins = [
     process.env.APP_URL,
     process.env.RENDER_EXTERNAL_URL,
+    process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '',
+    process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '',
     ...(process.env.NG_ALLOWED_HOSTS || '')
       .split(',')
       .map((h) => h.trim())
@@ -201,7 +203,7 @@ async function createApp() {
   const clientDir = path.resolve(__dirname, '../../client');
   const distPath = path.resolve(clientDir, 'dist');
 
-  if (isProduction && fs.existsSync(distPath)) {
+  if (!process.env.VERCEL && isProduction && fs.existsSync(distPath)) {
     app.use(express.static(distPath));
     app.use((req, res, next) => {
       if (req.method === 'GET' && !req.path.startsWith('/api') && !req.path.startsWith('/health')) {
@@ -209,7 +211,7 @@ async function createApp() {
       }
       next();
     });
-  } else if (isProduction || env.PORT === 5000 || process.env.STANDALONE_API) {
+  } else if (isProduction || env.PORT === 5000 || process.env.STANDALONE_API || process.env.VERCEL) {
     app.get('/', (req, res) => {
       res.json({
         success: true,

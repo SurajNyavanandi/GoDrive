@@ -1,19 +1,40 @@
 {
-  "version": 2,
-  "buildCommand": "npm run build",
-  "outputDirectory": "dist",
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "client": {
+      "root": "client",
+      "framework": "vite"
+    },
+    "server": {
+      "root": "server",
+      "framework": "express",
+      "entrypoint": "src/vercel.js"
+    }
+  },
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "https://godrive-293l.onrender.com/api/$1"
+      "destination": {
+        "service": "server"
+      }
+    },
+    {
+      "source": "/health/(.*)",
+      "destination": {
+        "service": "server"
+      }
     },
     {
       "source": "/health",
-      "destination": "https://godrive-293l.onrender.com/health"
+      "destination": {
+        "service": "server"
+      }
     },
     {
       "source": "/(.*)",
-      "destination": "/index.html"
+      "destination": {
+        "service": "client"
+      }
     }
   ],
   "headers": [

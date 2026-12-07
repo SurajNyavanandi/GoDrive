@@ -3,9 +3,12 @@ const dns = require('dns');
 const env = require('./env');
 const logger = require('../utils/logger');
 
-if (!env.isTest) {
+if (!env.isTest && process.env.MONGO_DNS_SERVERS) {
   try {
-    dns.setServers(['8.8.8.8', '8.8.4.4', '1.1.1.1']);
+    const servers = process.env.MONGO_DNS_SERVERS.split(',').map((s) => s.trim()).filter(Boolean);
+    if (servers.length > 0) {
+      dns.setServers(servers);
+    }
   } catch (dnsErr) {
     logger.warn('Could not set custom DNS servers:', dnsErr.message);
   }

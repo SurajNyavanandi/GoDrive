@@ -1,87 +1,40 @@
-/**
- * GoDrive concurrent dev runner
- * Starts backend (port 5000) and frontend (port 3000) together.
- * Usage:  node scripts/dev.js        (from repo root)
- *         npm run dev                (from frontend/ — calls node ../scripts/dev.js)
- */
-
-'use strict';
-
 const { spawn } = require('child_process');
 const path = require('path');
 
-const root        = path.resolve(__dirname, '..');
-const serverDir   = path.join(root, 'server');
-const clientDir   = path.join(root, 'client');
-
+const rootDir = path.resolve(__dirname, '..');
 const isWin = process.platform === 'win32';
+const npmCmd = isWin ? 'npm.cmd' : 'npm';
 
-function startProcess(label, cmd, args, cwd, color) {
-  const C = { green: '\x1b[32m', blue: '\x1b[34m', reset: '\x1b[0m' };
-  const c = C[color] || C.reset;
+const children = [];
 
-  // On Windows we must use shell to resolve npm/npx — but NOT for node itself
-  const useShell = cmd !== process.execPath;
-
-  const proc = spawn(cmd, args, {
-    cwd,
-    stdio: ['inherit', 'pipe', 'pipe'],
-    shell: isWin && useShell,
-    env: { ...process.env },
-    windowsHide: true,
+function startService(name, args) {
+  const child = spawn(npmCmd, args, {
+    cwd: rootDir,
+    stdio: 'inherit',
+    shell: isWin,
   });
 
-  proc.stdout.on('data', (d) =>
-    d.toString().trimEnd().split('\n').forEach((l) => console.log(`${c}[${label}]${C.reset} ${l}`))
-  );
-  proc.stderr.on('data', (d) =>
-    d.toString().trimEnd().split('\n').forEach((l) => console.error(`${c}[${label}]${C.reset} ${l}`))
-  );
-  proc.on('exit', (code) => console.log(`${c}[${label}]${C.reset} process exited (${code})`));
+  child.on('exit', (code) => {
+    if (code !== null && code !== 0) {
+      console.error(`[dev] ${name} exited with code ${code}`);
+    }
+  });
 
-  return proc;
+  children.push(child);
+  return child;
 }
 
-// Kill any stale process on port 5000 first
-function killPort5000(cb) {
-  if (!isWin) return cb();
-  const killer = spawn('powershell', [
-    '-NoProfile', '-Command',
-    `$ids = (Get-NetTCPConnection -LocalPort 5000 -ErrorAction SilentlyContinue).OwningProcess | Sort-Object -Unique; foreach ($id in $ids) { if ($id -and $id -ne 0) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue } }`,
-  ], { stdio: 'inherit', shell: false, windowsHide: true });
-  killer.on('exit', cb);
-}
+startService('server', ['--prefix', 'server', 'run', 'dev']);
+startService('client', ['--prefix', 'client', 'run', 'dev']);
 
-console.log('\x1b[1m🚀 GoDrive Dev Runner\x1b[0m');
-console.log('  Backend  → http://localhost:5000');
-console.log('  Frontend → http://localhost:3000\n');
-
-killPort5000(() => {
-  // Server: use node executable directly (no shell needed)
-  const server = startProcess(
-    'Server  ',
-    process.execPath,
-    ['--watch', 'src/server.js'],
-    serverDir,
-    'green'
-  );
-
-  // Client: use npm (needs shell on Windows)
-  const client = startProcess(
-    'Client  ',
-    'npm',
-    ['run', 'dev:vite'],
-    clientDir,
-    'blue'
-  );
-
-  function shutdown() {
-    console.log('\n\x1b[33mShutting down both servers…\x1b[0m');
-    try { server.kill('SIGTERM'); } catch {}
-    try { client.kill('SIGTERM'); } catch {}
-    setTimeout(() => process.exit(0), 1500);
+function shutdown() {
+  for (const child of children) {
+    if (!child.killed) {
+      child.kill();
+    }
   }
+  process.exit(0);
+}
 
-  process.on('SIGINT',  shutdown);
-  process.on('SIGTERM', shutdown);
-});
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
